@@ -1,0 +1,1819 @@
+{
+  "components": {
+    "schemas": {
+      "ButtonEvent": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "pressedAt": {
+            "format": "date-time",
+            "title": "Pressedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pressedAt"
+        ],
+        "title": "ButtonEvent",
+        "type": "object"
+      },
+      "ButtonEvents": {
+        "properties": {
+          "cursor": {
+            "minimum": 0.0,
+            "title": "Cursor",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ButtonEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events",
+          "cursor"
+        ],
+        "title": "ButtonEvents",
+        "type": "object"
+      },
+      "CapturePair": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "title": "Capturedat",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 1.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "nirUrl": {
+            "pattern": "^/local/media/pairs/[A-Za-z0-9_-]+/nir$",
+            "title": "Nirurl",
+            "type": "string"
+          },
+          "rgbUrl": {
+            "pattern": "^/local/media/pairs/[A-Za-z0-9_-]+/rgb$",
+            "title": "Rgburl",
+            "type": "string"
+          },
+          "source": {
+            "const": "synthetic",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "index",
+          "capturedAt",
+          "rgbUrl",
+          "nirUrl",
+          "source"
+        ],
+        "title": "CapturePair",
+        "type": "object"
+      },
+      "CaptureRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "replacePairId": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacepairid"
+          }
+        },
+        "title": "CaptureRequest",
+        "type": "object"
+      },
+      "ClaimRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": {
+            "format": "uuid",
+            "title": "Deviceid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deviceId"
+        ],
+        "title": "ClaimRequest",
+        "type": "object"
+      },
+      "CreateSessionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "operatorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operatorname"
+          },
+          "variety": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variety"
+          }
+        },
+        "required": [
+          "operatorName",
+          "name",
+          "variety"
+        ],
+        "title": "CreateSessionRequest",
+        "type": "object"
+      },
+      "Device": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "production",
+              "training"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "regionId": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Regionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "regionId",
+          "mode"
+        ],
+        "title": "Device",
+        "type": "object"
+      },
+      "EdgeConfig": {
+        "properties": {
+          "apiBaseUrl": {
+            "title": "Apibaseurl",
+            "type": "string"
+          },
+          "deviceId": {
+            "format": "uuid",
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "deviceSecretSet": {
+            "title": "Devicesecretset",
+            "type": "boolean"
+          },
+          "edgeMode": {
+            "enum": [
+              "production",
+              "training"
+            ],
+            "title": "Edgemode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deviceId",
+          "apiBaseUrl",
+          "edgeMode",
+          "deviceSecretSet"
+        ],
+        "title": "EdgeConfig",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ServiceErrorCode"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "apiVersion": {
+            "title": "Apiversion",
+            "type": "string"
+          },
+          "contractStatus": {
+            "const": "accepted",
+            "title": "Contractstatus",
+            "type": "string"
+          },
+          "dataSource": {
+            "const": "fixture",
+            "title": "Datasource",
+            "type": "string"
+          },
+          "kioskUi": {
+            "enum": [
+              "available",
+              "missing"
+            ],
+            "title": "Kioskui",
+            "type": "string"
+          },
+          "lanListener": {
+            "const": "disabled",
+            "title": "Lanlistener",
+            "type": "string"
+          },
+          "service": {
+            "const": "grainvision-edge",
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "version",
+          "apiVersion",
+          "contractStatus",
+          "dataSource",
+          "kioskUi",
+          "lanListener"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "LocalStats": {
+        "properties": {
+          "pairsOnDisk": {
+            "minimum": 0.0,
+            "title": "Pairsondisk",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pairsOnDisk"
+        ],
+        "title": "LocalStats",
+        "type": "object"
+      },
+      "Region": {
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "Region",
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "regionId": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Regionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "regionId"
+        ],
+        "title": "RegisterRequest",
+        "type": "object"
+      },
+      "Registration": {
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Device"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "title": "Registration",
+        "type": "object"
+      },
+      "SaveConfigRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "apiBaseUrl": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apibaseurl"
+          },
+          "deviceId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deviceid"
+          },
+          "deviceSecret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Devicesecret"
+          },
+          "edgeMode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "training"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edgemode"
+          }
+        },
+        "title": "SaveConfigRequest",
+        "type": "object"
+      },
+      "ServiceErrorCode": {
+        "enum": [
+          "unreachable",
+          "not_found",
+          "capture_timeout",
+          "capture_qc_failed",
+          "submit_failed",
+          "save_failed",
+          "invalid"
+        ],
+        "title": "ServiceErrorCode",
+        "type": "string"
+      },
+      "Session": {
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "operatorName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operatorname"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/CapturePair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "storageLabel": {
+            "title": "Storagelabel",
+            "type": "string"
+          },
+          "variety": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variety"
+          }
+        },
+        "required": [
+          "id",
+          "operatorName",
+          "name",
+          "variety",
+          "storageLabel",
+          "pairs"
+        ],
+        "title": "Session",
+        "type": "object"
+      },
+      "SubmitResult": {
+        "properties": {
+          "queuedPairs": {
+            "minimum": 0.0,
+            "title": "Queuedpairs",
+            "type": "integer"
+          },
+          "step": {
+            "const": "queued",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "queuedPairs",
+          "step"
+        ],
+        "title": "SubmitResult",
+        "type": "object"
+      },
+      "TrainingStats": {
+        "properties": {
+          "captured": {
+            "minimum": 0.0,
+            "title": "Captured",
+            "type": "integer"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "savedForExport": {
+            "minimum": 0.0,
+            "title": "Savedforexport",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "captured",
+          "savedForExport",
+          "last"
+        ],
+        "title": "TrainingStats",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Accepted /local contract v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement). Every operation returns stateless synthetic fixtures; there is no persistence, capture, QC, inference or sync.",
+    "title": "GrainVision local edge API",
+    "version": "0.1.0",
+    "x-contract-status": "accepted"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/local/capture/button-events": {
+      "get": {
+        "description": "Provisional polling transport; #9 chooses polling or SSE. Synthetic empty event list.",
+        "operationId": "capture_onButtonPress",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "cursor": 0,
+                  "events": []
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ButtonEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          }
+        },
+        "summary": "Button Events",
+        "x-edge-services": "capture.onButtonPress"
+      }
+    },
+    "/local/device/claim": {
+      "post": {
+        "operationId": "device_claim",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "6d6d7340-0786-4438-afae-0c85246df650",
+                  "mode": "production",
+                  "name": "Demo Pi (fixture)",
+                  "regionId": "region-3"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "error": {
+                        "code": "not_found",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "not_found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "unreachable": {
+                    "value": {
+                      "error": {
+                        "code": "unreachable",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unreachable"
+          }
+        },
+        "summary": "Claim",
+        "x-edge-services": "device.claim"
+      }
+    },
+    "/local/device/register": {
+      "post": {
+        "operationId": "device_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "6d6d7340-0786-4438-afae-0c85246df650",
+                  "mode": "production",
+                  "name": "Demo Pi (fixture)",
+                  "regionId": "region-3"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "unreachable": {
+                    "value": {
+                      "error": {
+                        "code": "unreachable",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unreachable"
+          }
+        },
+        "summary": "Register",
+        "x-edge-services": "device.register"
+      }
+    },
+    "/local/device/registration": {
+      "delete": {
+        "operationId": "device_reset",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reset",
+        "x-edge-services": "device.reset"
+      },
+      "get": {
+        "operationId": "device_getRegistration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "device": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Registration",
+        "x-edge-services": "device.getRegistration"
+      }
+    },
+    "/local/health": {
+      "get": {
+        "operationId": "local_health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/local/media/pairs/{pairId}/{channel}": {
+      "get": {
+        "operationId": "local_media",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pairId",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Pairid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "channel",
+            "required": true,
+            "schema": {
+              "pattern": "^(rgb|nir)$",
+              "title": "Channel",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "error": {
+                        "code": "not_found",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "not_found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Media"
+      }
+    },
+    "/local/regions": {
+      "get": {
+        "description": "The 17 synthetic region fixtures from kiosk-ui/src/services/mock/fixtures.ts.",
+        "operationId": "device_listRegions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": [
+                  {
+                    "id": "region-1",
+                    "name": "Ilocos Region"
+                  },
+                  {
+                    "id": "region-2",
+                    "name": "Cagayan Valley"
+                  },
+                  {
+                    "id": "region-3",
+                    "name": "Central Luzon"
+                  },
+                  {
+                    "id": "region-4",
+                    "name": "CALABARZON"
+                  },
+                  {
+                    "id": "region-5",
+                    "name": "MIMAROPA"
+                  },
+                  {
+                    "id": "region-6",
+                    "name": "Bicol Region"
+                  },
+                  {
+                    "id": "region-7",
+                    "name": "Western Visayas"
+                  },
+                  {
+                    "id": "region-8",
+                    "name": "Central Visayas"
+                  },
+                  {
+                    "id": "region-9",
+                    "name": "Eastern Visayas"
+                  },
+                  {
+                    "id": "region-10",
+                    "name": "Zamboanga Peninsula"
+                  },
+                  {
+                    "id": "region-11",
+                    "name": "Northern Mindanao"
+                  },
+                  {
+                    "id": "region-12",
+                    "name": "Davao Region"
+                  },
+                  {
+                    "id": "region-13",
+                    "name": "SOCCSKSARGEN"
+                  },
+                  {
+                    "id": "region-14",
+                    "name": "Caraga"
+                  },
+                  {
+                    "id": "region-15",
+                    "name": "CAR"
+                  },
+                  {
+                    "id": "region-16",
+                    "name": "BARMM"
+                  },
+                  {
+                    "id": "region-17",
+                    "name": "NCR"
+                  }
+                ],
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Region"
+                  },
+                  "title": "Response Device Listregions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "unreachable": {
+                    "value": {
+                      "error": {
+                        "code": "unreachable",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unreachable"
+          }
+        },
+        "summary": "List Regions",
+        "x-edge-services": "device.listRegions"
+      }
+    },
+    "/local/sessions": {
+      "post": {
+        "operationId": "sessions_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "fixture-session-1",
+                  "name": "Fixture session",
+                  "operatorName": null,
+                  "pairs": [],
+                  "storageLabel": "Session_20261206_000000",
+                  "variety": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "unreachable": {
+                    "value": {
+                      "error": {
+                        "code": "unreachable",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unreachable"
+          }
+        },
+        "summary": "Create Session",
+        "x-edge-services": "sessions.create"
+      }
+    },
+    "/local/sessions/{sessionId}": {
+      "delete": {
+        "operationId": "sessions_discard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          }
+        },
+        "summary": "Discard",
+        "x-edge-services": "sessions.discard"
+      }
+    },
+    "/local/sessions/{sessionId}/pairs": {
+      "post": {
+        "operationId": "capture_capturePair",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CaptureRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "capturedAt": "2026-12-06T00:00:00Z",
+                  "id": "fixture-pair-2",
+                  "index": 2,
+                  "nirUrl": "/local/media/pairs/fixture-pair-2/nir",
+                  "rgbUrl": "/local/media/pairs/fixture-pair-2/rgb",
+                  "source": "synthetic"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/CapturePair"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "error": {
+                        "code": "not_found",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "capture_qc_failed": {
+                    "value": {
+                      "error": {
+                        "code": "capture_qc_failed",
+                        "message": "Request failed"
+                      }
+                    }
+                  },
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "unreachable": {
+                    "value": {
+                      "error": {
+                        "code": "unreachable",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unreachable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "capture_timeout": {
+                    "value": {
+                      "error": {
+                        "code": "capture_timeout",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "capture_timeout"
+          }
+        },
+        "summary": "Capture Pair",
+        "x-edge-services": "capture.capturePair"
+      }
+    },
+    "/local/sessions/{sessionId}/pairs/{pairId}": {
+      "delete": {
+        "operationId": "sessions_deletePair",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pairId",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Pairid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "fixture-session-1",
+                  "name": "Fixture session",
+                  "operatorName": null,
+                  "pairs": [
+                    {
+                      "capturedAt": "2026-12-06T00:00:00Z",
+                      "id": "fixture-pair-1",
+                      "index": 1,
+                      "nirUrl": "/local/media/pairs/fixture-pair-1/nir",
+                      "rgbUrl": "/local/media/pairs/fixture-pair-1/rgb",
+                      "source": "synthetic"
+                    }
+                  ],
+                  "storageLabel": "Session_20261206_000000",
+                  "variety": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "error": {
+                        "code": "not_found",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid",
+                    "message": "Invalid request"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "unreachable": {
+                    "value": {
+                      "error": {
+                        "code": "unreachable",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unreachable"
+          }
+        },
+        "summary": "Delete Pair",
+        "x-edge-services": "sessions.deletePair"
+      }
+    },
+    "/local/sessions/{sessionId}/submit": {
+      "post": {
+        "description": "Fixture reports queued for sync only. It does not produce results or run inference. The client emits saving before the request and queued on success.",
+        "operationId": "submission_submit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "queuedPairs": 1,
+                  "step": "queued"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid",
+                    "message": "Invalid request"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "submit_failed": {
+                    "value": {
+                      "error": {
+                        "code": "submit_failed",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "submit_failed"
+          }
+        },
+        "summary": "Submit",
+        "x-edge-services": "submission.submit"
+      }
+    },
+    "/local/settings/config": {
+      "get": {
+        "operationId": "settings_getConfig",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "apiBaseUrl": "https://api.example.invalid",
+                  "deviceId": "6d6d7340-0786-4438-afae-0c85246df650",
+                  "deviceSecretSet": false,
+                  "edgeMode": "production"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "unreachable": {
+                    "value": {
+                      "error": {
+                        "code": "unreachable",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "unreachable"
+          }
+        },
+        "summary": "Get Config",
+        "x-edge-services": "settings.getConfig"
+      },
+      "patch": {
+        "description": "Validates and discards input. No configuration or secret is stored. Synthetic fixture mode.",
+        "operationId": "settings_saveConfig",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "save_failed": {
+                    "value": {
+                      "error": {
+                        "code": "save_failed",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "save_failed"
+          }
+        },
+        "summary": "Save Config",
+        "x-edge-services": "settings.saveConfig"
+      }
+    },
+    "/local/settings/local-stats": {
+      "get": {
+        "operationId": "settings_localStats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "pairsOnDisk": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LocalStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Local Stats",
+        "x-edge-services": "settings.localStats"
+      }
+    },
+    "/local/training/pairs": {
+      "post": {
+        "operationId": "training_capturePair",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "capturedAt": "2026-12-06T00:00:00Z",
+                  "id": "fixture-training-pair-1",
+                  "index": 1,
+                  "nirUrl": "/local/media/pairs/fixture-training-pair-1/nir",
+                  "rgbUrl": "/local/media/pairs/fixture-training-pair-1/rgb",
+                  "source": "synthetic"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/CapturePair"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "capture_qc_failed": {
+                    "value": {
+                      "error": {
+                        "code": "capture_qc_failed",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "capture_qc_failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "capture_timeout": {
+                    "value": {
+                      "error": {
+                        "code": "capture_timeout",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "capture_timeout"
+          }
+        },
+        "summary": "Training Capture",
+        "x-edge-services": "training.capturePair"
+      }
+    },
+    "/local/training/stats": {
+      "get": {
+        "operationId": "training_stats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "captured": 0,
+                  "last": null,
+                  "savedForExport": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Training Stats",
+        "x-edge-services": "training.stats"
+      }
+    }
+  }
+}
