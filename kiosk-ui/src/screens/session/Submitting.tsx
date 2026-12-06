@@ -17,7 +17,11 @@ export function Submitting() {
     if (await submitSession()) void navigate({ to: '/session/$id/done', params: { id: useKiosk.getState().session?.id ?? '' }, replace: true })
   }
   useEffect(() => {
-    if (!useKiosk.getState().session) return void navigate({ to: '/home', replace: true })
+    const { session: cur, capture } = useKiosk.getState()
+    if (!cur) return void navigate({ to: '/home', replace: true })
+    if (cur.pairs.length === 0 || capture.status === 'busy') {
+      return void navigate({ to: '/session/$id/capture', params: { id: cur.id }, replace: true })
+    }
     if (started.current) return
     started.current = true
     void run()

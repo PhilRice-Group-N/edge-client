@@ -92,6 +92,28 @@ describe('submission, training, settings', () => {
     expect(await s.submission.submit(session.id, (x) => steps.push(x))).toEqual({ queuedPairs: 1 })
     expect(steps).toEqual(['saving', 'queued'])
   })
+  it('submission refuses while capture or recapture is in flight and locks submitted pairs', async () => {
+    const s = make()
+    const session = await s.sessions.create({ operatorName: null, name: 'Locked', variety: null })
+    const p1 = await s.capture.capturePair()
+
+    const pendingCapture = s.capture.capturePair()
+    const captureSteps: string[] = []
+    expect(await code(s.submission.submit(session.id, (x) => captureSteps.push(x)))).toBe('invalid')
+    expect(captureSteps).toEqual([])
+    await pendingCapture
+
+    const pendingRecapture = s.capture.capturePair(p1.id)
+    const recaptureSteps: string[] = []
+    expect(await code(s.submission.submit(session.id, (x) => recaptureSteps.push(x)))).toBe('invalid')
+    expect(recaptureSteps).toEqual([])
+    await pendingRecapture
+
+    const pendingSubmit = s.submission.submit(session.id, () => {})
+    expect(await code(s.capture.capturePair())).toBe('invalid')
+    expect(await pendingSubmit).toEqual({ queuedPairs: 2 })
+    expect(await code(s.capture.capturePair())).toBe('invalid')
+  })
   it('training counts captures; training-fail fires once', async () => {
     const s = make('?scenario=training-fail')
     expect(await code(s.training.capturePair())).toBe('capture_timeout')

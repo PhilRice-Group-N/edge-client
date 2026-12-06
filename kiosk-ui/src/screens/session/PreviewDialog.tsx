@@ -16,6 +16,7 @@ const TABS: { id: View; label: string }[] = [
 export function PreviewDialog({
   pair,
   busy = false,
+  recapturing = false,
   error = null,
   onClose,
   onDelete,
@@ -23,6 +24,7 @@ export function PreviewDialog({
 }: {
   pair: CapturePair | null
   busy?: boolean
+  recapturing?: boolean
   error?: ServiceErrorCode | null
   onClose: () => void
   onDelete: (id: string) => void
@@ -31,9 +33,10 @@ export function PreviewDialog({
   const [view, setView] = useState<View>('rgb')
   const [confirm, setConfirm] = useState(false)
   if (!pair) return null
+  const actionDisabled = busy || recapturing
   const img = (src: string, alt: string) => <img src={src} alt={alt} className="min-h-0 min-w-0 flex-1 rounded-md object-contain" />
   return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !recapturing && onClose()}>
       <DialogContent title={`Sample ${pair.index}`} right={<DemoBadge />} full>
         <div role="tablist" className="flex gap-2">
           {TABS.map((t) => (
@@ -41,7 +44,7 @@ export function PreviewDialog({
               key={t.id}
               role="tab"
               type="button"
-              disabled={busy}
+              disabled={recapturing}
               aria-selected={view === t.id}
               onClick={() => setView(t.id)}
               className={cn(
@@ -63,14 +66,14 @@ export function PreviewDialog({
         {error && <Banner>{ERROR_TEXT[error]}</Banner>}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Button variant="danger" disabled={busy} onClick={() => setConfirm(true)}>
+            <Button variant="danger" disabled={actionDisabled} onClick={() => setConfirm(true)}>
               Delete sample
             </Button>
-            <Button disabled={busy} onClick={() => onRecapture(pair.id)}>
-              {busy ? 'Capturing…' : 'Recapture'}
+            <Button disabled={actionDisabled} onClick={() => onRecapture(pair.id)}>
+              {recapturing ? 'Capturing…' : 'Recapture'}
             </Button>
           </div>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
+          <Button variant="secondary" disabled={recapturing} onClick={onClose}>
             Close
           </Button>
         </div>

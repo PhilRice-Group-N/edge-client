@@ -125,26 +125,28 @@ export const useKiosk = create<KioskState>((set, get) => ({
     return session
   },
   async capturePair() {
-    const { session, capture } = get()
-    if (!session || capture.status === 'busy') return
+    const { session, capture, submit } = get()
+    if (!session || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return
     set({ capture: { status: 'busy', error: null } })
     try {
       const pair: CapturePair = await services.capture.capturePair()
-      const current = get().session
-      if (current && current.id === session.id) set({ session: { ...current, pairs: [...current.pairs, pair] } })
+      const { session: current, submit: curSubmit } = get()
+      if (current && current.id === session.id && curSubmit.status !== 'busy' && curSubmit.step !== 'queued') {
+        set({ session: { ...current, pairs: [...current.pairs, pair] } })
+      }
       set({ capture: { ...noError } })
     } catch (e) {
       set({ capture: { status: 'error', error: toCode(e) } })
     }
   },
   async recapturePair(pairId) {
-    const { session, capture } = get()
-    if (!session || capture.status === 'busy') return null
+    const { session, capture, submit } = get()
+    if (!session || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return null
     set({ capture: { status: 'busy', error: null } })
     try {
       const pair: CapturePair = await services.capture.capturePair(pairId)
-      const current = get().session
-      if (current && current.id === session.id) {
+      const { session: current, submit: curSubmit } = get()
+      if (current && current.id === session.id && curSubmit.status !== 'busy' && curSubmit.step !== 'queued') {
         set({ session: { ...current, pairs: current.pairs.map((p) => (p.id === pairId ? pair : p)) }, capture: { ...noError } })
         return pair.id
       }
@@ -156,8 +158,8 @@ export const useKiosk = create<KioskState>((set, get) => ({
     }
   },
   async deletePair(pairId) {
-    const { session } = get()
-    if (!session) return
+    const { session, capture, submit } = get()
+    if (!session || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return
     set({ session: await services.sessions.deletePair(session.id, pairId) })
   },
   async abandonSession() {
@@ -169,11 +171,11 @@ export const useKiosk = create<KioskState>((set, get) => ({
     set({ session: null, operatorName: null, capture: { ...noError }, submit: { status: 'idle', step: null, error: null, queuedPairs: 0 } })
   },
   dismissCaptureError() {
-    set({ capture: { ...noError } })
+    if (get().capture.status === 'error') set({ capture: { ...noError } })
   },
   async submitSession() {
-    const { session } = get()
-    if (!session) return false
+    const { session, capture, submit } = get()
+    if (!session || session.pairs.length === 0 || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return false
     set({ submit: { status: 'busy', step: 'saving', error: null, queuedPairs: 0 } })
     try {
       const { queuedPairs } = await services.submission.submit(session.id, (step) => set((s) => ({ submit: { ...s.submit, step } })))

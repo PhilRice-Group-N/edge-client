@@ -8,9 +8,30 @@ export function storageLabel(variety: string | null, now = new Date()) {
 
 /** In-memory store shared with the submission mock. */
 export const sessionStore = new Map<string, Session>()
+const inFlightCaptures = new Map<string, number>()
+const lockedSessions = new Set<string>()
 let n = 0
 let activeId: string | null = null
 export const activeSession = () => (activeId ? sessionStore.get(activeId) : undefined)
+
+export const beginSessionCapture = (sessionId: string | undefined) => {
+  if (!sessionId) return () => {}
+  inFlightCaptures.set(sessionId, (inFlightCaptures.get(sessionId) ?? 0) + 1)
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    const next = (inFlightCaptures.get(sessionId) ?? 1) - 1
+    if (next <= 0) inFlightCaptures.delete(sessionId)
+    else inFlightCaptures.set(sessionId, next)
+  }
+}
+export const hasInFlightCapture = (sessionId: string) => (inFlightCaptures.get(sessionId) ?? 0) > 0
+export const isSessionLocked = (sessionId: string) => lockedSessions.has(sessionId)
+export const setSessionLocked = (sessionId: string, locked: boolean) => {
+  if (locked) lockedSessions.add(sessionId)
+  else lockedSessions.delete(sessionId)
+}
 
 export function createSessions(): EdgeServices['sessions'] {
   return {
@@ -25,11 +46,14 @@ export function createSessions(): EdgeServices['sessions'] {
     async deletePair(sessionId, pairId) {
       const s = sessionStore.get(sessionId)
       if (!s) throw new ServiceError('not_found')
+      if (hasInFlightCapture(sessionId) || isSessionLocked(sessionId)) throw new ServiceError('invalid')
       s.pairs = s.pairs.filter((p) => p.id !== pairId).map((p, i) => ({ ...p, index: i + 1 }))
       return structuredClone(s)
     },
     async discard(sessionId) {
       sessionStore.delete(sessionId)
+      inFlightCaptures.delete(sessionId)
+      lockedSessions.delete(sessionId)
       if (activeId === sessionId) activeId = null
     },
   }

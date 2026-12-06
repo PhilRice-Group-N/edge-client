@@ -16,8 +16,9 @@ import { ERROR_TEXT, formatTime } from '@/lib'
 
 export function Capture() {
   const navigate = useNavigate()
-  const { session, capture, capturePair, recapturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk()
+  const { session, capture, submit, capturePair, recapturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk()
   const [previewId, setPreviewId] = useState<string | null>(null)
+  const [recapturing, setRecapturing] = useState(false)
   const [confirmBack, setConfirmBack] = useState(false)
 
   useEffect(() => onButtonPress(() => void useKiosk.getState().capturePair()), [onButtonPress])
@@ -113,7 +114,12 @@ export function Capture() {
           <Button disabled={busy} onClick={() => void capturePair()} className="flex-1">
             {busy ? 'Capturing…' : 'Capture Pair'}
           </Button>
-          <Button variant="secondary" disabled={n === 0 || busy} onClick={() => void navigate({ to: '/session/$id/submit', params: { id: session.id } })} className="flex-1">
+          <Button
+            variant="secondary"
+            disabled={n === 0 || busy || submit.status === 'busy'}
+            onClick={() => void navigate({ to: '/session/$id/submit', params: { id: session.id } })}
+            className="flex-1"
+          >
             Submit for Analysis →
           </Button>
           <DevButton />
@@ -122,6 +128,7 @@ export function Capture() {
       <PreviewDialog
         pair={preview}
         busy={busy}
+        recapturing={recapturing}
         error={capture.status === 'error' ? capture.error : null}
         onClose={() => {
           dismissCaptureError()
@@ -129,9 +136,12 @@ export function Capture() {
         }}
         onDelete={(id) => void deletePair(id)}
         onRecapture={(id) => {
-          void recapturePair(id).then((nextId) => {
-            if (nextId) setPreviewId(nextId)
-          })
+          setRecapturing(true)
+          void recapturePair(id)
+            .then((nextId) => {
+              if (nextId) setPreviewId(nextId)
+            })
+            .finally(() => setRecapturing(false))
         }}
       />
       <ConfirmDialog

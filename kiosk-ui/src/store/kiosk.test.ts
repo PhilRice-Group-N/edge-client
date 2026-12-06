@@ -115,6 +115,35 @@ describe('kiosk store', () => {
     expect(store.getState().session?.pairs[0]).toMatchObject({ id: retriedId, index: 1 })
   })
 
+  it('preserves busy state across dismissCaptureError and blocks submission during capture or recapture', async () => {
+    const store = await freshStore()
+    await store.getState().startSession({ name: 'Busy Guard Batch', variety: null })
+    await store.getState().capturePair()
+    const firstId = store.getState().session!.pairs[0].id
+
+    const pendingCapture = store.getState().capturePair()
+    expect(store.getState().capture.status).toBe('busy')
+    store.getState().dismissCaptureError()
+    expect(store.getState().capture.status).toBe('busy')
+    expect(await store.getState().submitSession()).toBe(false)
+    expect(store.getState().submit).toMatchObject({ status: 'idle', step: null, queuedPairs: 0 })
+    await pendingCapture
+    expect(store.getState().session?.pairs).toHaveLength(2)
+
+    const pendingRecapture = store.getState().recapturePair(firstId)
+    expect(store.getState().capture.status).toBe('busy')
+    expect(await store.getState().submitSession()).toBe(false)
+    await pendingRecapture
+
+    const pendingSubmit = store.getState().submitSession()
+    expect(store.getState().submit.status).toBe('busy')
+    await store.getState().capturePair()
+    expect(await store.getState().recapturePair(store.getState().session!.pairs[0].id)).toBeNull()
+    expect(await pendingSubmit).toBe(true)
+    expect(store.getState().session?.pairs).toHaveLength(2)
+    expect(store.getState().submit.queuedPairs).toBe(2)
+  })
+
   it('submit failure sets error, retry succeeds', async () => {
     const store = await freshStore('?scenario=submit-fail')
     await store.getState().startSession({ name: 'A', variety: null })

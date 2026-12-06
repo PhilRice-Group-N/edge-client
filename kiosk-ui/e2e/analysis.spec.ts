@@ -81,3 +81,38 @@ test('back with captured pairs asks to discard', async ({ page }) => {
   await page.getByRole('button', { name: 'Discard' }).click()
   await expect(page.getByText('Select Mode')).toBeVisible()
 })
+
+test('opening and closing sample preview during active capture keeps Submit and Back disabled until capture settles', async ({ page }) => {
+  await open(page, '/home')
+  await startSession(page)
+  await capture(page)
+  await expect(page.getByText('1 pairs captured')).toBeVisible()
+
+  // Start a second capture (1.5s) and open/close Sample 1 preview before it finishes.
+  await capture(page)
+  const submitBtn = page.getByRole('button', { name: 'Submit for Analysis →' })
+  const backBtn = page.getByRole('button', { name: 'Back' })
+  await expect(submitBtn).toBeDisabled()
+  await expect(backBtn).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Open sample 1' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Sample 1' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Recapture' })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Delete sample' })).toBeDisabled()
+  await expect(page.locator('button', { hasText: 'Submit for Analysis →' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  // Still mid-capture: Capturing… remains visible and Back + Submit remain disabled.
+  await expect(page.getByText('Switching NIR and white light, hold still')).toBeVisible()
+  await expect(backBtn).toBeDisabled()
+  await expect(submitBtn).toBeDisabled()
+
+  // Once the second capture settles, pair count is 2 and submission queues 2 pairs consistently.
+  await expect(page.getByText('2 pairs captured')).toBeVisible()
+  await expect(submitBtn).toBeEnabled()
+  await submitBtn.click()
+  await expect(page.getByText('Queuing 2 pairs…')).toBeVisible()
+  await expect(page.getByText('Queuing 1 pairs…')).toHaveCount(0)
+  await expect(page.getByText('Saved and queued for sync')).toBeVisible({ timeout: 10_000 })
+})
