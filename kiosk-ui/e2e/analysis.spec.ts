@@ -116,3 +116,37 @@ test('opening and closing sample preview during active capture keeps Submit and 
   await expect(page.getByText('Queuing 1 pairs…')).toHaveCount(0)
   await expect(page.getByText('Saved and queued for sync')).toBeVisible({ timeout: 10_000 })
 })
+
+const SAVED = 'Saved and queued for sync'
+
+test('done route without a session redirects home', async ({ page }) => {
+  await open(page, '/session/anything/done')
+  await expect(page).toHaveURL(/#\/home$/)
+  await expect(page.getByText(SAVED)).toHaveCount(0)
+})
+
+test('done route for an unsubmitted session redirects to capture', async ({ page }) => {
+  await open(page, '/home')
+  await startSession(page)
+  await capture(page)
+  await expect(page.getByText('1 pairs captured')).toBeVisible()
+  const id = page.url().match(/#\/session\/([^/]+)\/capture/)![1]
+  await open(page, `/session/${id}/done`)
+  await expect(page).toHaveURL(new RegExp(`#/session/${id}/capture$`))
+  await expect(page.getByText(SAVED)).toHaveCount(0)
+})
+
+test('done shows only after submit and not again after Back to Home', async ({ page }) => {
+  await open(page, '/home')
+  await startSession(page)
+  await capture(page)
+  await expect(page.getByText('1 pairs captured')).toBeVisible()
+  const id = page.url().match(/#\/session\/([^/]+)\/capture/)![1]
+  await page.getByRole('button', { name: 'Submit for Analysis →' }).click()
+  await expect(page.getByText(SAVED)).toBeVisible({ timeout: 10_000 })
+  await page.getByRole('button', { name: 'Back to Home' }).click()
+  await expect(page).toHaveURL(/#\/home$/)
+  await open(page, `/session/${id}/done`)
+  await expect(page).toHaveURL(/#\/home$/)
+  await expect(page.getByText(SAVED)).toHaveCount(0)
+})
