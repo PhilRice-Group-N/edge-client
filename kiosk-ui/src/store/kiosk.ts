@@ -37,6 +37,7 @@ export type KioskState = {
   setOperator(name: string | null): void
   startSession(input: { name: string; variety: string | null }): Promise<Session>
   capturePair(): Promise<void>
+  recapturePair(pairId: string): Promise<string | null>
   deletePair(pairId: string): Promise<void>
   abandonSession(): Promise<void>
   discardSession(): void
@@ -134,6 +135,24 @@ export const useKiosk = create<KioskState>((set, get) => ({
       set({ capture: { ...noError } })
     } catch (e) {
       set({ capture: { status: 'error', error: toCode(e) } })
+    }
+  },
+  async recapturePair(pairId) {
+    const { session, capture } = get()
+    if (!session || capture.status === 'busy') return null
+    set({ capture: { status: 'busy', error: null } })
+    try {
+      const pair: CapturePair = await services.capture.capturePair(pairId)
+      const current = get().session
+      if (current && current.id === session.id) {
+        set({ session: { ...current, pairs: current.pairs.map((p) => (p.id === pairId ? pair : p)) }, capture: { ...noError } })
+        return pair.id
+      }
+      set({ capture: { ...noError } })
+      return null
+    } catch (e) {
+      set({ capture: { status: 'error', error: toCode(e) } })
+      return null
     }
   },
   async deletePair(pairId) {

@@ -16,7 +16,7 @@ import { ERROR_TEXT, formatTime } from '@/lib'
 
 export function Capture() {
   const navigate = useNavigate()
-  const { session, capture, capturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk()
+  const { session, capture, capturePair, recapturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk()
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [confirmBack, setConfirmBack] = useState(false)
 
@@ -77,7 +77,13 @@ export function Capture() {
                   <img src={p.rgbUrl} alt={`Sample ${p.index} RGB`} className="h-12 w-[72px] rounded-sm object-cover" />
                   RGB
                 </figure>
-                <IconButton label={`Open sample ${p.index}`} onClick={() => setPreviewId(p.id)}>
+                <IconButton
+                  label={`Open sample ${p.index}`}
+                  onClick={() => {
+                    dismissCaptureError()
+                    setPreviewId(p.id)
+                  }}
+                >
                   <Maximize2 size={20} />
                 </IconButton>
               </div>
@@ -86,7 +92,7 @@ export function Capture() {
         </Card>
       </div>
       <div className="flex shrink-0 flex-col gap-2 px-4 pb-2">
-        {capture.status === 'error' && capture.error && (
+        {!preview && capture.status === 'error' && capture.error && (
           <Banner
             action={
               <Button
@@ -113,7 +119,21 @@ export function Capture() {
           <DevButton />
         </div>
       </div>
-      <PreviewDialog pair={preview} onClose={() => setPreviewId(null)} onDelete={(id) => void deletePair(id)} />
+      <PreviewDialog
+        pair={preview}
+        busy={busy}
+        error={capture.status === 'error' ? capture.error : null}
+        onClose={() => {
+          dismissCaptureError()
+          setPreviewId(null)
+        }}
+        onDelete={(id) => void deletePair(id)}
+        onRecapture={(id) => {
+          void recapturePair(id).then((nextId) => {
+            if (nextId) setPreviewId(nextId)
+          })
+        }}
+      />
       <ConfirmDialog
         open={confirmBack}
         onOpenChange={setConfirmBack}

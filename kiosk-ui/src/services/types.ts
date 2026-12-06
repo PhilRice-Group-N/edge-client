@@ -26,7 +26,7 @@ export interface EdgeServices {
     claim(deviceId: string): Promise<Device>
     reset(): Promise<void>
   }
-  capture: { capturePair(): Promise<CapturePair>; onButtonPress(cb: () => void): () => void }
+  capture: { capturePair(replacePairId?: string): Promise<CapturePair>; onButtonPress(cb: () => void): () => void }
   sessions: {
     create(input: { operatorName: string | null; name: string; variety: string | null }): Promise<Session>
     deletePair(sessionId: string, pairId: string): Promise<Session>

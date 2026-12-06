@@ -82,6 +82,39 @@ describe('kiosk store', () => {
     expect(store.getState().session?.pairs).toHaveLength(1)
   })
 
+  it('recaptures a pair in place and preserves original pair on capture-qc-fail', async () => {
+    const store = await freshStore()
+    const { services } = await import('@/services')
+    const { createCapture } = await import('@/services/mock/capture')
+    const { parseScenario } = await import('@/services/mock/scenario')
+
+    await store.getState().startSession({ name: 'Recapture Batch', variety: null })
+    await store.getState().capturePair()
+    await store.getState().capturePair()
+    const firstId = store.getState().session!.pairs[0].id
+    const secondId = store.getState().session!.pairs[1].id
+
+    const replacedId = await store.getState().recapturePair(firstId)
+    expect(replacedId).not.toBeNull()
+    expect(replacedId).not.toBe(firstId)
+    expect(store.getState().session?.pairs).toHaveLength(2)
+    expect(store.getState().session?.pairs.map((p) => ({ id: p.id, index: p.index }))).toEqual([
+      { id: replacedId, index: 1 },
+      { id: secondId, index: 2 },
+    ])
+
+    services.capture = createCapture(parseScenario('?scenario=capture-qc-fail'))
+    expect(await store.getState().recapturePair(replacedId!)).toBeNull()
+    expect(store.getState().capture).toMatchObject({ status: 'error', error: 'capture_qc_failed' })
+    expect(store.getState().session?.pairs[0].id).toBe(replacedId)
+
+    const retriedId = await store.getState().recapturePair(replacedId!)
+    expect(retriedId).not.toBeNull()
+    expect(retriedId).not.toBe(replacedId)
+    expect(store.getState().capture.status).toBe('idle')
+    expect(store.getState().session?.pairs[0]).toMatchObject({ id: retriedId, index: 1 })
+  })
+
   it('submit failure sets error, retry succeeds', async () => {
     const store = await freshStore('?scenario=submit-fail')
     await store.getState().startSession({ name: 'A', variety: null })

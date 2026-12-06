@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Dialog, DialogContent, ConfirmDialog } from '@/components/ui/Dialog'
+import { DemoBadge } from '@/components/layout/DemoBadge'
+import { Banner } from '@/components/ui/Banner'
 import { Button } from '@/components/ui/Button'
-import { cn, formatTime } from '@/lib'
-import type { CapturePair } from '@/services/types'
+import { cn, ERROR_TEXT, formatTime } from '@/lib'
+import type { CapturePair, ServiceErrorCode } from '@/services/types'
 
 type View = 'rgb' | 'nir' | 'both'
 const TABS: { id: View; label: string }[] = [
@@ -11,24 +13,39 @@ const TABS: { id: View; label: string }[] = [
   { id: 'both', label: 'Side by side' },
 ]
 
-export function PreviewDialog({ pair, onClose, onDelete }: { pair: CapturePair | null; onClose: () => void; onDelete: (id: string) => void }) {
+export function PreviewDialog({
+  pair,
+  busy = false,
+  error = null,
+  onClose,
+  onDelete,
+  onRecapture,
+}: {
+  pair: CapturePair | null
+  busy?: boolean
+  error?: ServiceErrorCode | null
+  onClose: () => void
+  onDelete: (id: string) => void
+  onRecapture: (id: string) => void
+}) {
   const [view, setView] = useState<View>('rgb')
   const [confirm, setConfirm] = useState(false)
   if (!pair) return null
   const img = (src: string, alt: string) => <img src={src} alt={alt} className="min-h-0 min-w-0 flex-1 rounded-md object-contain" />
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={`Sample ${pair.index}`} full>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent title={`Sample ${pair.index}`} right={<DemoBadge />} full>
         <div role="tablist" className="flex gap-2">
           {TABS.map((t) => (
             <button
               key={t.id}
               role="tab"
               type="button"
+              disabled={busy}
               aria-selected={view === t.id}
               onClick={() => setView(t.id)}
               className={cn(
-                'min-h-[56px] rounded-md border px-5 font-medium transition-colors',
+                'min-h-[56px] rounded-md border px-5 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                 view === t.id ? 'border-transparent bg-primary text-primary-fg' : 'border-border bg-surface-2',
               )}
             >
@@ -43,11 +60,17 @@ export function PreviewDialog({ pair, onClose, onDelete }: { pair: CapturePair |
         <p className="text-sm text-fg-muted">
           Sample {pair.index} · {formatTime(pair.capturedAt)} · Synthetic
         </p>
-        <div className="flex justify-between">
-          <Button variant="danger" onClick={() => setConfirm(true)}>
-            Delete sample
-          </Button>
-          <Button variant="secondary" onClick={onClose}>
+        {error && <Banner>{ERROR_TEXT[error]}</Banner>}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Button variant="danger" disabled={busy} onClick={() => setConfirm(true)}>
+              Delete sample
+            </Button>
+            <Button disabled={busy} onClick={() => onRecapture(pair.id)}>
+              {busy ? 'Capturing…' : 'Recapture'}
+            </Button>
+          </div>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
             Close
           </Button>
         </div>

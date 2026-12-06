@@ -5,7 +5,19 @@ import { Button } from './Button'
 
 export const Dialog = D.Root
 
-export function DialogContent({ title, children, full, className }: { title: string; children: ReactNode; full?: boolean; className?: string }) {
+export function DialogContent({
+  title,
+  right,
+  children,
+  full,
+  className,
+}: {
+  title: string
+  right?: ReactNode
+  children: ReactNode
+  full?: boolean
+  className?: string
+}) {
   return (
     <D.Portal>
       <D.Overlay className="fixed inset-0 z-40 bg-black/60" />
@@ -17,7 +29,14 @@ export function DialogContent({ title, children, full, className }: { title: str
           className,
         )}
       >
-        <D.Title className="text-xl font-semibold">{title}</D.Title>
+        {right ? (
+          <div className="flex items-center justify-between gap-4">
+            <D.Title className="text-xl font-semibold">{title}</D.Title>
+            {right}
+          </div>
+        ) : (
+          <D.Title className="text-xl font-semibold">{title}</D.Title>
+        )}
         {children}
       </D.Content>
     </D.Portal>
