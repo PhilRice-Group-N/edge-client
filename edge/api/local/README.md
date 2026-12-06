@@ -1,7 +1,10 @@
-# Provisional `/local` contract v0.1.0
+# `/local` contract v0.1.0 (accepted)
 
-This contract is **provisional** under an owner-authorized early implementation exception.
-Shared Edge and kiosk-ui reviewer agreement on the snapshot is outstanding. The paths are
+The Project Owner accepted this contract on 2026-12-07 ([decision record](https://github.com/PhilRice-Group-N/edge-client/pull/21#issuecomment-7461403948)).
+It was accepted under an explicit owner exception: the Shared Edge and kiosk-ui reviewer
+agreement that #4 requires was requested and not received, and is waived for v0.1.0. Any change
+needs a new contract version. The button-event transport stays provisional: #9 chooses between
+polling and SSE, and SSE would require a contract revision. The paths are
 unversioned `/local/...`; `info.version` carries `0.1.0`. All HTTP operations return
 stateless synthetic fixtures. Mutations validate and discard input. There is no persistence,
 capture, QC, inference, sync, or device-secret storage. Pair media are synthetic SVGs.

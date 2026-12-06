@@ -11,6 +11,6 @@ def test_health_is_minimal(client):
         "kioskUi",
         "lanListener",
     }
-    assert response.json()["contractStatus"] == "provisional"
+    assert response.json()["contractStatus"] == "accepted"
     assert response.json()["dataSource"] == "fixture"
     assert not any(text in response.text for text in ("/home/", "GV_EDGE_", "secret", "token"))

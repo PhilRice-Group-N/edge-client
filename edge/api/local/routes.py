@@ -1,4 +1,4 @@
-"""Stateless synthetic responses for the provisional local contract."""
+"""Stateless synthetic responses for the accepted local contract v0.1.0."""
 
 import re
 from datetime import datetime
@@ -40,7 +40,7 @@ def health(request: Request) -> dict:
         "service": "grainvision-edge",
         "version": __version__,
         "apiVersion": LOCAL_API_VERSION,
-        "contractStatus": "provisional",
+        "contractStatus": "accepted",
         "dataSource": "fixture",
         "kioskUi": "available" if (dist / "index.html").is_file() else "missing",
         "lanListener": "disabled",

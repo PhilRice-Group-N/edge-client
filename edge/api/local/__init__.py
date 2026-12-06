@@ -1,4 +1,4 @@
-"""Provisional local contract."""
+"""Local contract v0.1.0 (accepted)."""
 
 from fastapi import APIRouter
 

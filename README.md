@@ -4,8 +4,9 @@ Electron-free edge software for the GrainVision rice chalkiness research station
 
 ## Status
 
-The local FastAPI service is a **provisional, synthetic foundation**. Its `/local` contract needs
-recorded agreement from Shared Edge and kiosk-ui reviewers before dependent work builds on it.
+The local FastAPI service is a **synthetic foundation**. Its `/local` contract v0.1.0 is
+accepted by Project Owner decision, with an explicit owner exception for the Shared Edge and kiosk-ui
+reviewer agreement (see `edge/api/local/README.md`). The button-event transport stays provisional.
 It provides no persistence, hardware capture, QC, inference, sync, or LAN access. The existing
 `kiosk-ui/` UI still uses mocks; its HTTP client belongs to #9.
 
@@ -32,7 +33,7 @@ development; it bypasses the entry point's bind check. `GV_EDGE_LAN_ENABLED=true
 as is a non-loopback `GV_EDGE_HOST`. LAN access requires separate authorization and #10.
 Settings use the `GV_EDGE_` prefix; see `.env.example`. No secret setting exists in this issue.
 
-The [provisional local contract](edge/api/local/README.md) maps all 18 `EdgeServices`
+The [accepted local contract](edge/api/local/README.md) maps all 18 `EdgeServices`
 methods. `GET /local/openapi.json` serves its live schema. The committed snapshot is
 `edge/api/local/openapi.json`. Every operation response is a stateless canned synthetic
 fixture and carries `X-GrainVision-Fixture: synthetic`; health reports `dataSource: fixture`.

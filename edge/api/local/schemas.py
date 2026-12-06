@@ -140,7 +140,7 @@ class Health(WireModel):
     service: Literal["grainvision-edge"]
     version: str
     api_version: str
-    contract_status: Literal["provisional"]
+    contract_status: Literal["accepted"]
     data_source: Literal["fixture"]
     kiosk_ui: Literal["available", "missing"]
     lan_listener: Literal["disabled"]

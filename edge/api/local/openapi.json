@@ -274,7 +274,7 @@
             "type": "string"
           },
           "contractStatus": {
-            "const": "provisional",
+            "const": "accepted",
             "title": "Contractstatus",
             "type": "string"
           },
@@ -619,10 +619,10 @@
     }
   },
   "info": {
-    "description": "Provisional /local contract. It is not accepted until Shared Edge and kiosk-ui reviewer agreement is recorded. Every operation returns stateless synthetic fixtures; there is no persistence, capture, QC, inference or sync.",
+    "description": "Accepted /local contract v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement). Every operation returns stateless synthetic fixtures; there is no persistence, capture, QC, inference or sync.",
     "title": "GrainVision local edge API",
     "version": "0.1.0",
-    "x-contract-status": "provisional"
+    "x-contract-status": "accepted"
   },
   "openapi": "3.1.0",
   "paths": {

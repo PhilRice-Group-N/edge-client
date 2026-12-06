@@ -14,7 +14,7 @@ def test_snapshot_and_paths():
     assert SNAPSHOT.read_text() == canonical_schema()
     schema = json.loads(canonical_schema())
     assert schema["info"]["version"] == "0.1.0"
-    assert schema["info"]["x-contract-status"] == "provisional"
+    assert schema["info"]["x-contract-status"] == "accepted"
     assert all(path.startswith("/local/") for path in schema["paths"])
     assert not any(
         server["url"].startswith(("http:", "https:")) for server in schema.get("servers", [])

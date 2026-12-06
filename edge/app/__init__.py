@@ -24,8 +24,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="GrainVision local edge API",
         version=LOCAL_API_VERSION,
         description=(
-            "Provisional /local contract. It is not accepted until Shared Edge and kiosk-ui "
-            "reviewer agreement is recorded. Every operation returns stateless synthetic "
+            "Accepted /local contract v0.1.0 (Project Owner decision with an owner exception "
+            "for Shared Edge and kiosk-ui agreement). Every operation returns stateless synthetic "
             "fixtures; there is no persistence, capture, QC, inference or sync."
         ),
         docs_url=None,
@@ -50,9 +50,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.router.default = static_fallback(settings.kiosk_dist_dir)
     original_openapi = app.openapi
 
-    def provisional_openapi():
+    def contract_openapi():
         schema = original_openapi()
-        schema["info"]["x-contract-status"] = "provisional"
+        schema["info"]["x-contract-status"] = "accepted"
         for path in schema["paths"].values():
             for operation in path.values():
                 if "x-edge-services" not in operation:
@@ -80,5 +80,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     }
         return schema
 
-    app.openapi = provisional_openapi
+    app.openapi = contract_openapi
     return app
