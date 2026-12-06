@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { pressButton } from '@/services/mock/capture'
+import { pressButton } from '@/services'
 import { Button } from '@/components/ui/Button'
 
 /** Dev builds only: the `b` key or this control simulates the physical capture button. */

@@ -4,6 +4,9 @@ import { ServiceError, type ServiceErrorCode } from '@/services/types'
 
 export const cn = (...v: ClassValue[]) => twMerge(clsx(v))
 
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const isUuid = (s: string) => UUID_RE.test(s.trim())
+
 export const formatTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB') : '—')
 
 export const toCode = (e: unknown): ServiceErrorCode => (e instanceof ServiceError ? e.code : 'unreachable')

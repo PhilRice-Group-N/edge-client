@@ -4,8 +4,7 @@ import { SetupFrame } from './SetupFrame'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { useKiosk } from '@/store/kiosk'
-import { ERROR_TEXT } from '@/lib'
-import { isUuid } from '@/services/mock/fixtures'
+import { ERROR_TEXT, isUuid } from '@/lib'
 import { ArrowLeft } from 'lucide-react'
 
 export function Claim() {

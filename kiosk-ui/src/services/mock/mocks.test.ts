@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { isUuid } from '@/lib'
 import { createMockServices } from './index'
 import { parseScenario } from './scenario'
-import { DELAYS, DEMO_DEVICE_ID, isUuid } from './fixtures'
+import { DELAYS, DEMO_DEVICE_ID } from './fixtures'
 import { ServiceError } from '../types'
 
 const make = (q = '') => createMockServices(parseScenario(q))

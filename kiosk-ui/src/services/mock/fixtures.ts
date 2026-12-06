@@ -23,9 +23,6 @@ export const REGIONS: Region[] = [
   'NCR',
 ].map((name, i) => ({ id: `region-${i + 1}`, name }))
 
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export const isUuid = (s: string) => UUID_RE.test(s.trim())
-
 export const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** Delays in ms (mutable so unit tests can zero them). */

@@ -1,5 +1,6 @@
+import { isUuid } from '@/lib'
 import { ServiceError, type Device, type EdgeServices } from '../types'
-import { DELAYS, DEMO_DEVICE_ID, DEMO_DEVICE_NAME, REGIONS, delay, isUuid } from './fixtures'
+import { DELAYS, DEMO_DEVICE_ID, DEMO_DEVICE_NAME, REGIONS, delay } from './fixtures'
 import { oneShot, type Scenario } from './scenario'
 
 const KEY = 'gv.device'
