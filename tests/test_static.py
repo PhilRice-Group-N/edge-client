@@ -6,6 +6,9 @@ from edge.settings import Settings
 
 def test_static_bundle(tmp_path):
     dist = tmp_path / "dist"
+    sentinel = tmp_path / "traversal-sentinel.txt"
+    marker = "TRAVERSAL-SENTINEL-9c2e7b"
+    sentinel.write_text(marker)
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<html>kiosk</html>")
     (dist / "assets" / "app.js").write_text("console.log('fixture')")
@@ -18,8 +21,14 @@ def test_static_bundle(tmp_path):
         assert "javascript" in asset.headers["content-type"]
         assert client.get("/local/health").headers["content-type"].startswith("application/json")
         assert client.get("/local/nope").json()["error"]["code"] == "not_found"
-        for path in ("/%2e%2e/pyproject.toml", "/../pyproject.toml"):
-            assert "grainvision-edge" not in client.get(path).text
+        for path in (
+            f"/%2e%2e/{sentinel.name}",
+            f"/..%2f{sentinel.name}",
+            f"/assets/%2e%2e/%2e%2e/{sentinel.name}",
+        ):
+            response = client.get(path)
+            assert response.status_code == 404
+            assert marker not in response.text
 
 
 def test_missing_bundle(client):
