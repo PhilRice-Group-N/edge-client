@@ -76,7 +76,12 @@ export const useKiosk = create<KioskState>((set, get) => ({
 
   async boot() {
     const theme = services.settings.getTheme()
-    const device = await services.device.getRegistration()
+    let device: Device | null = null
+    try {
+      device = await services.device.getRegistration()
+    } catch {
+      device = null
+    }
     set({ booted: true, theme, device })
   },
   setTheme(theme) {

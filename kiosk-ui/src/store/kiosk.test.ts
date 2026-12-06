@@ -176,6 +176,24 @@ describe('kiosk store', () => {
     expect(store.getState().regions).toHaveLength(17)
   })
 
+  it('boot recovers with device null when saved registration is corrupt or getRegistration rejects', async () => {
+    localStorage.setItem('gv.device', '{bad')
+    localStorage.setItem('gv.theme', 'light')
+    const store = await freshStore()
+    await store.getState().boot()
+    expect(store.getState().booted).toBe(true)
+    expect(store.getState().device).toBeNull()
+    expect(store.getState().theme).toBe('light')
+    expect(localStorage.getItem('gv.device')).toBeNull()
+    expect(localStorage.getItem('gv.theme')).toBe('light')
+
+    const { services } = await import('@/services')
+    vi.spyOn(services.device, 'getRegistration').mockRejectedValueOnce(new Error('boom'))
+    await store.getState().boot()
+    expect(store.getState().booted).toBe(true)
+    expect(store.getState().device).toBeNull()
+  })
+
   it('save failure then success updates configSave', async () => {
     const store = await freshStore('?scenario=save-fail')
     await store.getState().saveConfig({ apiBaseUrl: 'http://a' })

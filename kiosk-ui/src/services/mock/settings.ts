@@ -10,7 +10,13 @@ export function createSettings(sc: Scenario): EdgeServices['settings'] {
   const fail = oneShot(sc, 'save-fail')
   let config: EdgeConfig = { deviceId: DEMO_DEVICE_ID, apiBaseUrl: 'http://localhost:3001', edgeMode: 'production', deviceSecretSet: true }
   return {
-    getTheme: () => (localStorage.getItem(KEY) === 'light' ? 'light' : 'dark'),
+    getTheme: () => {
+      try {
+        return localStorage.getItem(KEY) === 'light' ? 'light' : 'dark'
+      } catch {
+        return 'dark'
+      }
+    },
     setTheme: (t: Theme) => localStorage.setItem(KEY, t),
     async getConfig() {
       return { ...config, deviceId: readRegistration()?.id ?? DEMO_DEVICE_ID }

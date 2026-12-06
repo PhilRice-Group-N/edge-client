@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isUuid } from '@/lib'
+import { readRegistration } from './device'
 import { createMockServices } from './index'
 import { parseScenario } from './scenario'
 import { DELAYS, DEMO_DEVICE_ID } from './fixtures'
@@ -50,6 +51,33 @@ describe('device', () => {
   it('fresh=1 clears a stored registration', async () => {
     await make().device.register('region-1')
     expect(await make('?fresh=1').device.getRegistration()).toBeNull()
+  })
+  it('readRegistration handles malformed JSON, invalid shapes, valid data, and storage errors', () => {
+    localStorage.setItem('gv.device', '{bad')
+    localStorage.setItem('gv.theme', 'light')
+    expect(readRegistration()).toBeNull()
+    expect(localStorage.getItem('gv.device')).toBeNull()
+    expect(localStorage.getItem('gv.theme')).toBe('light')
+
+    localStorage.setItem('gv.device', JSON.stringify({ id: 42 }))
+    expect(readRegistration()).toBeNull()
+    expect(localStorage.getItem('gv.device')).toBeNull()
+    expect(localStorage.getItem('gv.theme')).toBe('light')
+
+    const valid = { id: DEMO_DEVICE_ID, name: 'Demo Pi (mock)', regionId: 'region-1', mode: 'production' as const }
+    localStorage.setItem('gv.device', JSON.stringify(valid))
+    expect(readRegistration()).toEqual(valid)
+    expect(localStorage.getItem('gv.device')).toBe(JSON.stringify(valid))
+
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage unavailable')
+    })
+    try {
+      expect(readRegistration()).toBeNull()
+      expect(make().settings.getTheme()).toBe('dark')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

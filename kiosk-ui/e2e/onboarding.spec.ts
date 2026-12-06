@@ -92,4 +92,30 @@ test.describe('onboarding', () => {
     await open(page, '/home')
     await expect(page.getByText('Select Your Region')).toBeVisible()
   })
+
+  test('malformed saved registration clears gv.device, keeps gv.theme, and goes to region setup', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('gv.device', '{bad')
+      localStorage.setItem('gv.theme', 'light')
+    })
+    await open(page, '/')
+    await expect(page).toHaveURL(/#\/setup\/region$/)
+    await expect(page.getByText('Select Your Region')).toBeVisible()
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    expect(await page.evaluate(() => localStorage.getItem('gv.theme'))).toBe('light')
+    expect(await page.evaluate(() => localStorage.getItem('gv.device'))).toBeNull()
+  })
+
+  test('invalid saved registration structure clears gv.device, keeps gv.theme, and goes to region setup', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('gv.device', JSON.stringify({ id: 42 }))
+      localStorage.setItem('gv.theme', 'light')
+    })
+    await open(page, '/')
+    await expect(page).toHaveURL(/#\/setup\/region$/)
+    await expect(page.getByText('Select Your Region')).toBeVisible()
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    expect(await page.evaluate(() => localStorage.getItem('gv.theme'))).toBe('light')
+    expect(await page.evaluate(() => localStorage.getItem('gv.device'))).toBeNull()
+  })
 })
