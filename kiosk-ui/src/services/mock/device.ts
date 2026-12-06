@@ -11,6 +11,7 @@ export function readRegistration(): Device | null {
 }
 
 export function createDevice(sc: Scenario): EdgeServices['device'] {
+  const regionsOffline = oneShot(sc, 'regions-offline')
   const offline = oneShot(sc, 'register-offline')
   const claimOffline = oneShot(sc, 'register-offline')
   const slow = oneShot(sc, 'regions-loading-slow')
@@ -25,6 +26,7 @@ export function createDevice(sc: Scenario): EdgeServices['device'] {
     },
     async listRegions() {
       await delay(slow() ? DELAYS.regions * 5 : DELAYS.regions)
+      if (regionsOffline()) throw new ServiceError('unreachable')
       return REGIONS
     },
     async register(regionId) {

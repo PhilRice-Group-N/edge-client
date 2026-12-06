@@ -12,7 +12,8 @@ export type KioskState = {
   device: Device | null
 
   regions: Region[]
-  regionsStatus: 'idle' | 'loading' | 'ready'
+  regionsStatus: 'idle' | 'loading' | 'ready' | 'error'
+  regionsError: ServiceErrorCode | null
   setup: { status: Status; error: ServiceErrorCode | null }
 
   operatorName: string | null
@@ -62,6 +63,7 @@ export const useKiosk = create<KioskState>((set, get) => ({
   device: null,
   regions: [],
   regionsStatus: 'idle',
+  regionsError: null,
   setup: { ...noError },
   operatorName: null,
   session: null,
@@ -82,9 +84,13 @@ export const useKiosk = create<KioskState>((set, get) => ({
     set({ theme })
   },
   async loadRegions() {
-    set({ regionsStatus: 'loading' })
-    const regions = await services.device.listRegions()
-    set({ regions, regionsStatus: 'ready' })
+    set({ regionsStatus: 'loading', regionsError: null })
+    try {
+      const regions = await services.device.listRegions()
+      set({ regions, regionsStatus: 'ready', regionsError: null })
+    } catch (e) {
+      set({ regionsStatus: 'error', regionsError: toCode(e) })
+    }
   },
   async register(regionId) {
     set({ setup: { status: 'busy', error: null } })

@@ -10,7 +10,7 @@ import { ERROR_TEXT } from '@/lib'
 
 export function Region() {
   const navigate = useNavigate()
-  const { regions, regionsStatus, setup, loadRegions, register, clearSetupError } = useKiosk()
+  const { regions, regionsStatus, regionsError, setup, loadRegions, register, clearSetupError } = useKiosk()
   const [regionId, setRegionId] = useState('')
   useEffect(() => {
     clearSetupError()
@@ -23,12 +23,22 @@ export function Region() {
   const busy = setup.status === 'busy'
   return (
     <SetupFrame title="Select Your Region" subtitle="This device will be registered to the selected region.">
-      {regionsStatus !== 'ready' ? (
+      {regionsStatus === 'ready' ? (
+        <Select label="Region" value={regionId} onValueChange={setRegionId} placeholder="Select a region…" options={regions.map((r) => ({ value: r.id, label: r.name }))} />
+      ) : regionsStatus === 'error' && regionsError ? (
+        <Banner
+          action={
+            <Button variant="secondary" onClick={() => void loadRegions()}>
+              Retry
+            </Button>
+          }
+        >
+          {ERROR_TEXT[regionsError]}
+        </Banner>
+      ) : (
         <p className="flex h-[56px] items-center justify-center gap-2 text-fg-muted">
           <Spinner /> Loading regions…
         </p>
-      ) : (
-        <Select label="Region" value={regionId} onValueChange={setRegionId} placeholder="Select a region…" options={regions.map((r) => ({ value: r.id, label: r.name }))} />
       )}
       {setup.status === 'error' && setup.error && (
         <Banner
@@ -41,7 +51,7 @@ export function Region() {
           {ERROR_TEXT[setup.error]}
         </Banner>
       )}
-      <Button disabled={!regionId || busy} onClick={submit}>
+      <Button disabled={regionsStatus !== 'ready' || !regionId || busy} onClick={submit}>
         {busy ? 'Registering…' : 'Register Device'}
       </Button>
       <Button variant="ghost" disabled={busy} onClick={() => void navigate({ to: '/setup/claim' })}>

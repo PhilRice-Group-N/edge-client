@@ -19,6 +19,19 @@ test.describe('onboarding', () => {
     await expect(page.getByText('Demo · synthetic data')).toBeVisible()
   })
 
+  test('regions offline shows the error and Retry loads regions and registers', async ({ page }) => {
+    await page.goto('/?fresh=1&scenario=regions-offline#/setup/region')
+    const registerBtn = page.getByRole('button', { name: 'Register Device' })
+    await expect(registerBtn).toBeDisabled()
+    await expect(page.getByRole('alert')).toHaveText(/Could not reach the edge service\./)
+    await expect(registerBtn).toBeDisabled()
+    await page.getByRole('button', { name: 'Retry' }).click()
+    await page.getByRole('combobox', { name: 'Region' }).click()
+    await page.getByRole('option', { name: 'Central Luzon' }).click()
+    await registerBtn.click()
+    await expect(page.getByText('Device Ready')).toBeVisible()
+  })
+
   test('register offline shows the error and Retry succeeds', async ({ page }) => {
     await open(page, '/setup/region', 'register-offline')
     await page.getByRole('combobox', { name: 'Region' }).click()

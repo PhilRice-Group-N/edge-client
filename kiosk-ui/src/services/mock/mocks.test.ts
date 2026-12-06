@@ -28,6 +28,11 @@ describe('device', () => {
     await s.device.reset()
     expect(await s.device.getRegistration()).toBeNull()
   })
+  it('regions-offline fails once on listRegions then returns 17 regions', async () => {
+    const s = make('?scenario=regions-offline')
+    expect(await code(s.device.listRegions())).toBe('unreachable')
+    expect(await s.device.listRegions()).toHaveLength(17)
+  })
   it('register-offline fails once then succeeds for both register and claim', async () => {
     const s = make('?scenario=register-offline')
     expect(await code(s.device.register('region-1'))).toBe('unreachable')

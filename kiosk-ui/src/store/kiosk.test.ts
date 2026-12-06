@@ -163,6 +163,19 @@ describe('kiosk store', () => {
     expect(store.getState().device).toBeNull()
   })
 
+  it('loadRegions sets error on regions-offline then ready with 17 regions on retry', async () => {
+    const store = await freshStore('?scenario=regions-offline')
+    await store.getState().loadRegions()
+    expect(store.getState().regionsStatus).toBe('error')
+    expect(store.getState().regionsError).toBe('unreachable')
+    expect(store.getState().regions).toHaveLength(0)
+
+    await store.getState().loadRegions()
+    expect(store.getState().regionsStatus).toBe('ready')
+    expect(store.getState().regionsError).toBeNull()
+    expect(store.getState().regions).toHaveLength(17)
+  })
+
   it('save failure then success updates configSave', async () => {
     const store = await freshStore('?scenario=save-fail')
     await store.getState().saveConfig({ apiBaseUrl: 'http://a' })

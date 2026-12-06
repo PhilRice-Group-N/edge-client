@@ -1,7 +1,17 @@
-export type ScenarioFlag = 'regions-loading-slow' | 'register-offline' | 'claim-not-found' | 'capture-timeout' | 'capture-qc-fail' | 'submit-fail' | 'save-fail' | 'training-fail'
+export type ScenarioFlag =
+  | 'regions-loading-slow'
+  | 'regions-offline'
+  | 'register-offline'
+  | 'claim-not-found'
+  | 'capture-timeout'
+  | 'capture-qc-fail'
+  | 'submit-fail'
+  | 'save-fail'
+  | 'training-fail'
 
 export const SCENARIO_FLAGS: ScenarioFlag[] = [
   'regions-loading-slow',
+  'regions-offline',
   'register-offline',
   'claim-not-found',
   'capture-timeout',
