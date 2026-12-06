@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { ScreenShell } from '@/components/layout/ScreenShell'
 import { Button } from '@/components/ui/Button'
@@ -10,15 +10,18 @@ import { ERROR_TEXT, cn } from '@/lib'
 
 export function Submitting() {
   const navigate = useNavigate()
+  const { id } = useParams({ strict: false })
   const { session, submit, submitSession } = useKiosk()
   const started = useRef(false)
+  const ok = !!session && session.id === id
 
   const run = async () => {
     if (await submitSession()) void navigate({ to: '/session/$id/done', params: { id: useKiosk.getState().session?.id ?? '' }, replace: true })
   }
   useEffect(() => {
+    if (!ok) return void navigate({ to: '/home', replace: true })
     const { session: cur, capture } = useKiosk.getState()
-    if (!cur) return void navigate({ to: '/home', replace: true })
+    if (!cur || cur.id !== id) return void navigate({ to: '/home', replace: true })
     if (cur.pairs.length === 0 || capture.status === 'busy') {
       return void navigate({ to: '/session/$id/capture', params: { id: cur.id }, replace: true })
     }
@@ -26,8 +29,8 @@ export function Submitting() {
     started.current = true
     void run()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  if (!session) return null
+  }, [ok, id])
+  if (!ok || !session) return null
 
   const failed = submit.status === 'error'
   const steps = [

@@ -150,3 +150,30 @@ test('done shows only after submit and not again after Back to Home', async ({ p
   await expect(page).toHaveURL(/#\/home$/)
   await expect(page.getByText(SAVED)).toHaveCount(0)
 })
+
+test('mismatched session id on submit or capture redirects home without submitting', async ({ page }) => {
+  await open(page, '/home')
+  await startSession(page)
+  await capture(page)
+  await expect(page.getByText('1 pairs captured')).toBeVisible()
+  const id = page.url().match(/#\/session\/([^/]+)\/capture/)![1]
+
+  await open(page, '/session/bogus/submit')
+  await expect(page).toHaveURL(/#\/home$/)
+  await expect(page.getByText(SAVED)).toHaveCount(0)
+
+  await open(page, `/session/${id}/capture`)
+  await expect(page.getByText('1 pairs captured')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Submit for Analysis →' })).toBeEnabled()
+
+  await open(page, '/session/bogus/capture')
+  await expect(page).toHaveURL(/#\/home$/)
+})
+
+test('capture and submit routes without a session redirect home', async ({ page }) => {
+  await open(page, '/session/s1/capture')
+  await expect(page).toHaveURL(/#\/home$/)
+  await open(page, '/session/s1/submit')
+  await expect(page).toHaveURL(/#\/home$/)
+  await expect(page.getByText(SAVED)).toHaveCount(0)
+})

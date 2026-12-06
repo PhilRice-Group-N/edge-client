@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import { ArrowLeft, Maximize2 } from 'lucide-react'
 import { ScreenShell } from '@/components/layout/ScreenShell'
 import { TopBar } from '@/components/layout/TopBar'
@@ -16,16 +16,21 @@ import { ERROR_TEXT, formatTime } from '@/lib'
 
 export function Capture() {
   const navigate = useNavigate()
+  const { id } = useParams({ strict: false })
   const { session, capture, submit, capturePair, recapturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk()
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [recapturing, setRecapturing] = useState(false)
   const [confirmBack, setConfirmBack] = useState(false)
+  const ok = !!session && session.id === id
 
-  useEffect(() => onButtonPress(() => void useKiosk.getState().capturePair()), [onButtonPress])
   useEffect(() => {
-    if (!useKiosk.getState().session) void navigate({ to: '/home', replace: true })
-  }, [navigate])
-  if (!session) return null
+    if (!ok) return
+    return onButtonPress(() => void useKiosk.getState().capturePair())
+  }, [ok, onButtonPress])
+  useEffect(() => {
+    if (!ok) void navigate({ to: '/home', replace: true })
+  }, [ok, navigate])
+  if (!ok || !session) return null
 
   const busy = capture.status === 'busy'
   const n = session.pairs.length
