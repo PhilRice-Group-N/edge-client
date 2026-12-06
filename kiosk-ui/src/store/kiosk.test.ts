@@ -144,6 +144,20 @@ describe('kiosk store', () => {
     expect(store.getState().submit.queuedPairs).toBe(2)
   })
 
+  it('deletePair returns false and leaves pairs unchanged on delete-fail, then returns true on retry', async () => {
+    const store = await freshStore('?scenario=delete-fail')
+    await store.getState().startSession({ name: 'Delete Fail Batch', variety: null })
+    await store.getState().capturePair()
+    const pairId = store.getState().session!.pairs[0].id
+
+    expect(await store.getState().deletePair(pairId)).toBe(false)
+    expect(store.getState().session?.pairs).toHaveLength(1)
+    expect(store.getState().session?.pairs[0].id).toBe(pairId)
+
+    expect(await store.getState().deletePair(pairId)).toBe(true)
+    expect(store.getState().session?.pairs).toHaveLength(0)
+  })
+
   it('submit failure sets error, retry succeeds', async () => {
     const store = await freshStore('?scenario=submit-fail')
     await store.getState().startSession({ name: 'A', variety: null })

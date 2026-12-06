@@ -6,6 +6,7 @@ export type ScenarioFlag =
   | 'session-start-fail'
   | 'capture-timeout'
   | 'capture-qc-fail'
+  | 'delete-fail'
   | 'submit-fail'
   | 'save-fail'
   | 'training-fail'
@@ -18,6 +19,7 @@ export const SCENARIO_FLAGS: ScenarioFlag[] = [
   'session-start-fail',
   'capture-timeout',
   'capture-qc-fail',
+  'delete-fail',
   'submit-fail',
   'save-fail',
   'training-fail',

@@ -36,6 +36,7 @@ export const setSessionLocked = (sessionId: string, locked: boolean) => {
 
 export function createSessions(sc: Scenario): EdgeServices['sessions'] {
   const startFail = oneShot(sc, 'session-start-fail')
+  const deleteFail = oneShot(sc, 'delete-fail')
   return {
     async create({ operatorName, name, variety }) {
       if (!name.trim()) throw new ServiceError('invalid')
@@ -50,6 +51,7 @@ export function createSessions(sc: Scenario): EdgeServices['sessions'] {
       const s = sessionStore.get(sessionId)
       if (!s) throw new ServiceError('not_found')
       if (hasInFlightCapture(sessionId) || isSessionLocked(sessionId)) throw new ServiceError('invalid')
+      if (deleteFail()) throw new ServiceError('unreachable')
       s.pairs = s.pairs.filter((p) => p.id !== pairId).map((p, i) => ({ ...p, index: i + 1 }))
       return structuredClone(s)
     },

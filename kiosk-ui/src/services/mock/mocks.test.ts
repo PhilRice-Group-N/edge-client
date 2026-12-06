@@ -103,6 +103,14 @@ describe('capture and sessions', () => {
     expect(session.name).toBe('Batch A')
     expect(session.variety).toBe('NSIC Rc 222')
   })
+  it('delete-fail fails once on deletePair then removes the pair', async () => {
+    const s = make('?scenario=delete-fail')
+    const session = await s.sessions.create({ operatorName: null, name: 'A', variety: null })
+    const p1 = await s.capture.capturePair()
+    expect(await code(s.sessions.deletePair(session.id, p1.id))).toBe('unreachable')
+    const after = await s.sessions.deletePair(session.id, p1.id)
+    expect(after.pairs).toHaveLength(0)
+  })
   it('capture-timeout and capture-qc-fail each fire once', async () => {
     const s = make('?scenario=capture-timeout,capture-qc-fail')
     await s.sessions.create({ operatorName: null, name: 'A', variety: null })

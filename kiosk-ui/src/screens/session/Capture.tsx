@@ -139,7 +139,7 @@ export function Capture() {
           dismissCaptureError()
           setPreviewId(null)
         }}
-        onDelete={(id) => void deletePair(id)}
+        onDelete={deletePair}
         onRecapture={(id) => {
           setRecapturing(true)
           void recapturePair(id)

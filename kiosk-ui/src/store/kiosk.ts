@@ -39,7 +39,7 @@ export type KioskState = {
   startSession(input: { name: string; variety: string | null }): Promise<Session>
   capturePair(): Promise<void>
   recapturePair(pairId: string): Promise<string | null>
-  deletePair(pairId: string): Promise<void>
+  deletePair(pairId: string): Promise<boolean>
   abandonSession(): Promise<void>
   discardSession(): void
   dismissCaptureError(): void
@@ -170,8 +170,13 @@ export const useKiosk = create<KioskState>((set, get) => ({
   },
   async deletePair(pairId) {
     const { session, capture, submit } = get()
-    if (!session || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return
-    set({ session: await services.sessions.deletePair(session.id, pairId) })
+    if (!session || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return false
+    try {
+      set({ session: await services.sessions.deletePair(session.id, pairId) })
+      return true
+    } catch {
+      return false
+    }
   },
   async abandonSession() {
     const { session } = get()

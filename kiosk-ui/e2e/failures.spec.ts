@@ -62,3 +62,27 @@ test('Back to session returns to capture with pairs intact', async ({ page }) =>
   await page.getByRole('button', { name: 'Back to session' }).click()
   await expect(page.getByText('1 pairs captured')).toBeVisible()
 })
+
+test('delete failure keeps preview open with error and preserves pair until retry succeeds', async ({ page }) => {
+  await open(page, '/home', 'delete-fail')
+  await startSession(page)
+  await capture(page)
+  await expect(page.getByText('1 pairs captured')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Open sample 1' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Sample 1' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Delete sample' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+
+  await expect(dialog.getByRole('heading', { name: 'Sample 1' })).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveText('Could not reach the edge service.')
+  await expect(page.getByText('1 pairs captured')).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Delete sample' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('0 pairs captured')).toBeVisible()
+  await expect(page.getByText('No samples yet')).toBeVisible()
+})
