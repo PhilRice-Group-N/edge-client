@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Stepper } from '@/components/ui/Stepper'
 import { Banner } from '@/components/ui/Banner'
+import { Switch } from '@/components/ui/Switch'
 import { Details } from './session/Details'
 import { Claim } from './setup/Claim'
 
@@ -36,5 +38,30 @@ describe('components', () => {
     await userEvent.clear(screen.getByLabelText('Device ID'))
     await userEvent.type(screen.getByLabelText('Device ID'), '3f2504e0-4f89-11d3-9a0c-0305e82c3301')
     expect(btn).toBeEnabled()
+  })
+  it('Switch toggles aria-checked and calls onCheckedChange', async () => {
+    const onCheckedChange = vi.fn()
+    function Harness() {
+      const [checked, setChecked] = useState(true)
+      return (
+        <Switch
+          label="Dark mode"
+          checked={checked}
+          onCheckedChange={(v) => {
+            onCheckedChange(v)
+            setChecked(v)
+          }}
+        />
+      )
+    }
+    render(<Harness />)
+    const sw = screen.getByRole('switch', { name: 'Dark mode' })
+    expect(sw).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(sw)
+    expect(onCheckedChange).toHaveBeenCalledWith(false)
+    expect(sw).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(sw)
+    expect(onCheckedChange).toHaveBeenCalledWith(true)
+    expect(sw).toHaveAttribute('aria-checked', 'true')
   })
 })
