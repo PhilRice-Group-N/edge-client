@@ -113,4 +113,10 @@ describe('submission, training, settings', () => {
     expect(JSON.stringify(c)).not.toContain('shh')
     expect(JSON.stringify(localStorage)).not.toContain('shh')
   })
+  it('settings getConfig reflects the claimed device ID', async () => {
+    const s = make()
+    const claimedId = '3f2504e0-4f89-11d3-9a0c-0305e82c3301'
+    await s.device.claim(claimedId)
+    expect((await s.settings.getConfig()).deviceId).toBe(claimedId)
+  })
 })

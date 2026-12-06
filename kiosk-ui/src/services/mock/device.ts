@@ -4,6 +4,11 @@ import { oneShot, type Scenario } from './scenario'
 
 const KEY = 'gv.device'
 
+export function readRegistration(): Device | null {
+  const raw = localStorage.getItem(KEY)
+  return raw ? (JSON.parse(raw) as Device) : null
+}
+
 export function createDevice(sc: Scenario): EdgeServices['device'] {
   const offline = oneShot(sc, 'register-offline')
   const claimOffline = oneShot(sc, 'register-offline')
@@ -15,8 +20,7 @@ export function createDevice(sc: Scenario): EdgeServices['device'] {
   if (sc.fresh) localStorage.removeItem(KEY)
   return {
     async getRegistration() {
-      const raw = localStorage.getItem(KEY)
-      return raw ? (JSON.parse(raw) as Device) : null
+      return readRegistration()
     },
     async listRegions() {
       await delay(slow() ? DELAYS.regions * 5 : DELAYS.regions)

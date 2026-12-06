@@ -1,4 +1,5 @@
 import { ServiceError, type EdgeConfig, type EdgeServices, type Theme } from '../types'
+import { readRegistration } from './device'
 import { DELAYS, DEMO_DEVICE_ID, delay } from './fixtures'
 import { oneShot, type Scenario } from './scenario'
 import { sessionStore } from './sessions'
@@ -12,7 +13,7 @@ export function createSettings(sc: Scenario): EdgeServices['settings'] {
     getTheme: () => (localStorage.getItem(KEY) === 'light' ? 'light' : 'dark'),
     setTheme: (t: Theme) => localStorage.setItem(KEY, t),
     async getConfig() {
-      return { ...config }
+      return { ...config, deviceId: readRegistration()?.id ?? DEMO_DEVICE_ID }
     },
     async saveConfig(c) {
       await delay(DELAYS.submitStep)
