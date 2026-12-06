@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DELAYS } from '@/services/mock/fixtures'
+
+async function freshStore(query = '') {
+  vi.resetModules()
+  window.history.pushState({}, '', `/${query}`)
+  const { DELAYS: d } = await import('@/services/mock/fixtures')
+  Object.assign(d, { regions: 0, register: 0, capture: 0, submitStep: 0 })
+  return (await import('./kiosk')).useKiosk
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  Object.assign(DELAYS, { regions: 0, register: 0, capture: 0, submitStep: 0 })
+})
+
+describe('kiosk store', () => {
+  it('runs the session lifecycle: start, capture, delete, submit', async () => {
+    const store = await freshStore()
+    const k = store.getState()
+    k.setOperator('  Juan  ')
+    expect(store.getState().operatorName).toBe('Juan')
+    const session = await k.startSession({ name: 'Batch A', variety: null })
+    expect(session.operatorName).toBe('Juan')
+    await store.getState().capturePair()
+    await store.getState().capturePair()
+    await store.getState().capturePair()
+    expect(store.getState().session?.pairs).toHaveLength(3)
+    await store.getState().deletePair(store.getState().session!.pairs[1].id)
+    expect(store.getState().session?.pairs.map((p) => p.index)).toEqual([1, 2])
+    const seen: (string | null)[] = []
+    const unsub = store.subscribe((s) => seen.push(s.submit.step))
+    expect(await store.getState().submitSession()).toBe(true)
+    unsub()
+    expect(seen).toContain('saving')
+    expect(store.getState().submit).toMatchObject({ step: 'queued', queuedPairs: 2, status: 'idle' })
+    store.getState().discardSession()
+    expect(store.getState().session).toBeNull()
+  })
+
+  it('records a capture error then recovers on retry', async () => {
+    const store = await freshStore('?scenario=capture-qc-fail')
+    await store.getState().startSession({ name: 'A', variety: null })
+    await store.getState().capturePair()
+    expect(store.getState().capture).toMatchObject({ status: 'error', error: 'capture_qc_failed' })
+    await store.getState().capturePair()
+    expect(store.getState().capture.status).toBe('idle')
+    expect(store.getState().session?.pairs).toHaveLength(1)
+  })
+
+  it('submit failure sets error, retry succeeds', async () => {
+    const store = await freshStore('?scenario=submit-fail')
+    await store.getState().startSession({ name: 'A', variety: null })
+    await store.getState().capturePair()
+    expect(await store.getState().submitSession()).toBe(false)
+    expect(store.getState().submit.error).toBe('submit_failed')
+    expect(await store.getState().submitSession()).toBe(true)
+  })
+
+  it('registers a device, then resets', async () => {
+    const store = await freshStore('?fresh=1')
+    await store.getState().boot()
+    expect(store.getState().device).toBeNull()
+    expect(await store.getState().register('region-1')).toBe(true)
+    expect(store.getState().device?.name).toBe('Demo Pi (mock)')
+    await store.getState().resetDevice()
+    expect(store.getState().device).toBeNull()
+  })
+
+  it('save failure then success updates configSave', async () => {
+    const store = await freshStore('?scenario=save-fail')
+    await store.getState().saveConfig({ apiBaseUrl: 'http://a' })
+    expect(store.getState().configSave.status).toBe('failed')
+    await store.getState().saveConfig({ apiBaseUrl: 'http://a' })
+    expect(store.getState().configSave.status).toBe('saved')
+  })
+})
