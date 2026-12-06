@@ -123,7 +123,7 @@ export function Settings() {
               <Button disabled={saving} onClick={save}>
                 {saving ? 'Saving…' : 'Save Configuration'}
               </Button>
-              {configSave.status === 'saved' && <Banner variant="success">Saved: restart the app for changes to take effect</Banner>}
+              {configSave.status === 'saved' && <Banner variant="success">Saved for this demo session. Settings reset when the app reloads.</Banner>}
               {configSave.status === 'failed' && <Banner>{ERROR_TEXT.save_failed}</Banner>}
               <p className="text-center text-sm text-fg-muted">Swipe ↑ for all configuration fields</p>
             </>

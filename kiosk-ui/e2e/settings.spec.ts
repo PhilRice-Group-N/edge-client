@@ -24,7 +24,7 @@ test('save configuration: failure then success', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveText('Save failed: check app permissions')
   await page.getByRole('button', { name: 'Save Configuration' }).click()
-  await expect(page.getByText('Saved: restart the app for changes to take effect')).toBeVisible()
+  await expect(page.getByText('Saved for this demo session. Settings reset when the app reloads.')).toBeVisible()
 })
 
 test('edge mode change is reflected in the device rows after save', async ({ page }) => {
@@ -33,7 +33,7 @@ test('edge mode change is reflected in the device rows after save', async ({ pag
   await page.getByRole('combobox', { name: 'Edge Mode' }).click()
   await page.getByRole('option', { name: 'Training' }).click()
   await page.getByRole('button', { name: 'Save Configuration' }).click()
-  await expect(page.getByText('Saved: restart the app')).toBeVisible()
+  await expect(page.getByText('Saved for this demo session.')).toBeVisible()
   await expect(page.getByText('Training', { exact: true }).first()).toBeVisible()
 })
 
@@ -70,4 +70,15 @@ test('prefers-reduced-motion zeroes splash progress fill and switch thumb transi
   const thumb = page.getByRole('switch', { name: 'Dark mode' }).locator('> span')
   await expect(thumb).toBeVisible()
   expect(await thumb.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s')
+})
+
+test('saved config resets to defaults after reload, as the message says', async ({ page }) => {
+  await open(page, '/settings')
+  await page.getByRole('button', { name: /CONFIGURATION/ }).click()
+  await page.getByLabel('API Base URL').fill('http://localhost:3002')
+  await page.getByRole('button', { name: 'Save Configuration' }).click()
+  await expect(page.getByText('Saved for this demo session. Settings reset when the app reloads.')).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: /CONFIGURATION/ }).click()
+  await expect(page.getByLabel('API Base URL')).toHaveValue('http://localhost:3001')
 })

@@ -133,7 +133,7 @@ export const scenes: Scene[] = [
       await open(p, '/settings')
       await config(p)
       await p.getByRole('button', { name: 'Save Configuration' }).click()
-      await expect(p.getByText('Saved: restart the app for changes to take effect')).toBeVisible()
+      await expect(p.getByText('Saved for this demo session. Settings reset when the app reloads.')).toBeVisible()
     },
   },
   {
