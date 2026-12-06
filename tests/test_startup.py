@@ -49,6 +49,16 @@ def test_main_refuses_unsafe_bind(monkeypatch, key, value):
     assert __main__.main() != 0
 
 
+def test_main_rejects_malformed_allowed_hosts_without_echo(monkeypatch, capsys):
+    marker = "SENTINEL-malformed-hosts-9c2e7b"
+    monkeypatch.setenv("GV_EDGE_ALLOWED_HOSTS", marker)
+    monkeypatch.setattr(__main__.uvicorn, "run", lambda *args, **kwargs: pytest.fail("ran"))
+    assert __main__.main() != 0
+    stderr = capsys.readouterr().err
+    assert "Invalid edge settings" in stderr
+    assert marker not in stderr
+
+
 def test_process_smoke():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

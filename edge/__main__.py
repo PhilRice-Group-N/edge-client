@@ -4,6 +4,7 @@ import sys
 
 import uvicorn
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 
 from edge.app import create_app
 from edge.settings import Settings
@@ -16,6 +17,9 @@ def main() -> int:
         print(
             "Invalid edge settings: " + "; ".join(e["msg"] for e in exc.errors()), file=sys.stderr
         )
+        return 2
+    except SettingsError:
+        print("Invalid edge settings", file=sys.stderr)
         return 2
     uvicorn.run(
         create_app(settings),
