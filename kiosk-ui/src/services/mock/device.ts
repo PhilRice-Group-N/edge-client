@@ -6,6 +6,7 @@ const KEY = 'gv.device'
 
 export function createDevice(sc: Scenario): EdgeServices['device'] {
   const offline = oneShot(sc, 'register-offline')
+  const claimOffline = oneShot(sc, 'register-offline')
   const slow = oneShot(sc, 'regions-loading-slow')
   const save = (d: Device) => {
     localStorage.setItem(KEY, JSON.stringify(d))
@@ -29,6 +30,7 @@ export function createDevice(sc: Scenario): EdgeServices['device'] {
     async claim(deviceId) {
       await delay(DELAYS.register)
       if (!isUuid(deviceId)) throw new ServiceError('invalid')
+      if (claimOffline()) throw new ServiceError('unreachable')
       if (sc.flags.has('claim-not-found')) throw new ServiceError('not_found')
       return save({ id: deviceId.trim().toLowerCase(), name: DEMO_DEVICE_NAME, regionId: REGIONS[2].id, mode: 'production' })
     },

@@ -50,6 +50,23 @@ test.describe('onboarding', () => {
     await expect(page.getByRole('alert')).toHaveText('Device not found')
   })
 
+  test('claim offline disables controls while busy, shows unreachable error, then succeeds on retry', async ({ page }) => {
+    await page.goto('/?fresh=1&scenario=register-offline#/setup/claim')
+    const input = page.getByLabel('Device ID')
+    const back = page.getByRole('button', { name: 'Back' })
+    await input.fill('3f2504e0-4f89-11d3-9a0c-0305e82c3301')
+    await page.getByRole('button', { name: 'Claim Device' }).click()
+    await expect(page.getByRole('button', { name: 'Claiming…' })).toBeVisible()
+    await expect(back).toBeDisabled()
+    await expect(input).toBeDisabled()
+    await expect(page.getByRole('alert')).toHaveText('Could not reach the edge service.')
+    await expect(back).toBeEnabled()
+    await expect(input).toBeEnabled()
+    await page.getByRole('button', { name: 'Claim Device' }).click()
+    await expect(page.getByText('Device Ready')).toBeVisible()
+    await expect(page.getByText('3f2504e0-4f89-11d3-9a0c-0305e82c3301')).toBeVisible()
+  })
+
   test('registered device skips setup; unknown routes go home', async ({ page }) => {
     await seed(page)
     await open(page, '/')

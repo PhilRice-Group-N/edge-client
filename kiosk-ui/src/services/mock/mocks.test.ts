@@ -27,10 +27,12 @@ describe('device', () => {
     await s.device.reset()
     expect(await s.device.getRegistration()).toBeNull()
   })
-  it('register-offline fails once then succeeds', async () => {
+  it('register-offline fails once then succeeds for both register and claim', async () => {
     const s = make('?scenario=register-offline')
     expect(await code(s.device.register('region-1'))).toBe('unreachable')
     expect((await s.device.register('region-1')).name).toBe('Demo Pi (mock)')
+    expect(await code(s.device.claim('3f2504e0-4f89-11d3-9a0c-0305e82c3301'))).toBe('unreachable')
+    expect((await s.device.claim('3f2504e0-4f89-11d3-9a0c-0305e82c3301')).id).toBe('3f2504e0-4f89-11d3-9a0c-0305e82c3301')
   })
   it('claim validates UUID and honours claim-not-found', async () => {
     expect(isUuid('3f2504e0-4f89-11d3-9a0c-0305e82c3301')).toBe(true)
