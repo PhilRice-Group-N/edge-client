@@ -1,4 +1,5 @@
 import { ServiceError, type EdgeServices, type Session } from '../types'
+import { oneShot, type Scenario } from './scenario'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 export function storageLabel(variety: string | null, now = new Date()) {
@@ -33,10 +34,12 @@ export const setSessionLocked = (sessionId: string, locked: boolean) => {
   else lockedSessions.delete(sessionId)
 }
 
-export function createSessions(): EdgeServices['sessions'] {
+export function createSessions(sc: Scenario): EdgeServices['sessions'] {
+  const startFail = oneShot(sc, 'session-start-fail')
   return {
     async create({ operatorName, name, variety }) {
       if (!name.trim()) throw new ServiceError('invalid')
+      if (startFail()) throw new ServiceError('unreachable')
       n += 1
       const s: Session = { id: `s${n}`, operatorName, name: name.trim(), variety: variety?.trim() || null, storageLabel: storageLabel(variety), pairs: [] }
       sessionStore.set(s.id, s)

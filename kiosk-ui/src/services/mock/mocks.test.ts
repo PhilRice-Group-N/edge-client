@@ -68,6 +68,13 @@ describe('capture and sessions', () => {
   it('rejects an empty session name', async () => {
     expect(await code(make().sessions.create({ operatorName: null, name: '  ', variety: null }))).toBe('invalid')
   })
+  it('session-start-fail fails once on create then succeeds', async () => {
+    const s = make('?scenario=session-start-fail')
+    expect(await code(s.sessions.create({ operatorName: null, name: 'Batch A', variety: 'NSIC Rc 222' }))).toBe('unreachable')
+    const session = await s.sessions.create({ operatorName: null, name: 'Batch A', variety: 'NSIC Rc 222' })
+    expect(session.name).toBe('Batch A')
+    expect(session.variety).toBe('NSIC Rc 222')
+  })
   it('capture-timeout and capture-qc-fail each fire once', async () => {
     const s = make('?scenario=capture-timeout,capture-qc-fail')
     await s.sessions.create({ operatorName: null, name: 'A', variety: null })

@@ -11,7 +11,7 @@ export function createMockServices(sc: Scenario): EdgeServices {
   return {
     device: createDevice(sc),
     capture: createCapture(sc),
-    sessions: createSessions(),
+    sessions: createSessions(sc),
     submission: createSubmission(sc),
     training: createTraining(sc),
     settings: createSettings(sc),

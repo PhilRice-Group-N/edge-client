@@ -3,9 +3,12 @@ import { useNavigate } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { ScreenShell } from '@/components/layout/ScreenShell'
 import { TopBar } from '@/components/layout/TopBar'
+import { Banner } from '@/components/ui/Banner'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { Stepper } from '@/components/ui/Stepper'
+import { ERROR_TEXT, toCode } from '@/lib'
+import type { ServiceErrorCode } from '@/services/types'
 import { useKiosk } from '@/store/kiosk'
 
 export function Details() {
@@ -15,13 +18,21 @@ export function Details() {
   const [variety, setVariety] = useState('')
   const [starting, setStarting] = useState(false)
   const [touched, setTouched] = useState(false)
+  const [error, setError] = useState<ServiceErrorCode | null>(null)
   const missing = !name.trim()
   const start = async () => {
     setTouched(true)
+    setError(null)
     if (missing) return
     setStarting(true)
-    const s = await startSession({ name, variety: variety.trim() || null })
-    void navigate({ to: '/session/$id/capture', params: { id: s.id } })
+    try {
+      const s = await startSession({ name, variety: variety.trim() || null })
+      void navigate({ to: '/session/$id/capture', params: { id: s.id } })
+    } catch (e) {
+      setError(toCode(e))
+    } finally {
+      setStarting(false)
+    }
   }
   return (
     <ScreenShell>
@@ -42,7 +53,8 @@ export function Details() {
         <Field label="Session name *" value={name} onChange={(e) => setName(e.target.value)} error={touched && missing ? 'Session name is required' : null} />
         <Field label="Rice variety (optional)" value={variety} onChange={(e) => setVariety(e.target.value)} />
         <p className="text-sm text-fg-muted">Stored as {variety.trim().replace(/\s+/g, '-') || 'Session'}_YYYYMMDD_HHmmss</p>
-        <Button disabled={starting} onClick={start}>
+        {error && <Banner>{ERROR_TEXT[error]}</Banner>}
+        <Button disabled={starting} onClick={() => void start()}>
           {starting ? 'Starting…' : 'Start Session'}
         </Button>
       </div>

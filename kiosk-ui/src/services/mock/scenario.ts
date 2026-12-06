@@ -3,6 +3,7 @@ export type ScenarioFlag =
   | 'regions-offline'
   | 'register-offline'
   | 'claim-not-found'
+  | 'session-start-fail'
   | 'capture-timeout'
   | 'capture-qc-fail'
   | 'submit-fail'
@@ -14,6 +15,7 @@ export const SCENARIO_FLAGS: ScenarioFlag[] = [
   'regions-offline',
   'register-offline',
   'claim-not-found',
+  'session-start-fail',
   'capture-timeout',
   'capture-qc-fail',
   'submit-fail',
