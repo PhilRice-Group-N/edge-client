@@ -38,6 +38,7 @@ export type KioskState = {
   startSession(input: { name: string; variety: string | null }): Promise<Session>
   capturePair(): Promise<void>
   deletePair(pairId: string): Promise<void>
+  abandonSession(): Promise<void>
   discardSession(): void
   dismissCaptureError(): void
   submitSession(): Promise<boolean>
@@ -139,6 +140,11 @@ export const useKiosk = create<KioskState>((set, get) => ({
     const { session } = get()
     if (!session) return
     set({ session: await services.sessions.deletePair(session.id, pairId) })
+  },
+  async abandonSession() {
+    const { session } = get()
+    if (session) await services.sessions.discard(session.id)
+    get().discardSession()
   },
   discardSession() {
     set({ session: null, operatorName: null, capture: { ...noError }, submit: { status: 'idle', step: null, error: null, queuedPairs: 0 } })

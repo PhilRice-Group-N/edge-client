@@ -52,6 +52,26 @@ describe('kiosk store', () => {
     expect(store.getState().submit.queuedPairs).toBe(1)
   })
 
+  it('abandonSession removes pairs from localStats while discardSession preserves submitted pairs', async () => {
+    const store = await freshStore()
+    await store.getState().loadSettings()
+    const baseline = store.getState().pairsOnDisk
+
+    await store.getState().startSession({ name: 'Abandoned', variety: null })
+    await store.getState().capturePair()
+    await store.getState().abandonSession()
+    await store.getState().loadSettings()
+    expect(store.getState().pairsOnDisk).toBe(baseline)
+
+    await store.getState().startSession({ name: 'Submitted', variety: null })
+    await store.getState().capturePair()
+    await store.getState().capturePair()
+    expect(await store.getState().submitSession()).toBe(true)
+    store.getState().discardSession()
+    await store.getState().loadSettings()
+    expect(store.getState().pairsOnDisk).toBe(baseline + 2)
+  })
+
   it('records a capture error then recovers on retry', async () => {
     const store = await freshStore('?scenario=capture-qc-fail')
     await store.getState().startSession({ name: 'A', variety: null })

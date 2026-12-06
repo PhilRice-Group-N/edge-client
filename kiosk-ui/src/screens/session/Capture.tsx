@@ -16,7 +16,7 @@ import { ERROR_TEXT, formatTime } from '@/lib'
 
 export function Capture() {
   const navigate = useNavigate()
-  const { session, capture, capturePair, deletePair, discardSession, dismissCaptureError, onButtonPress } = useKiosk()
+  const { session, capture, capturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk()
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [confirmBack, setConfirmBack] = useState(false)
 
@@ -122,8 +122,7 @@ export function Capture() {
         confirmLabel="Discard"
         onConfirm={() => {
           setConfirmBack(false)
-          discardSession()
-          void navigate({ to: '/home' })
+          void abandonSession().then(() => navigate({ to: '/home' }))
         }}
       />
     </ScreenShell>

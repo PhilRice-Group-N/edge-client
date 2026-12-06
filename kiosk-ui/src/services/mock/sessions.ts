@@ -28,5 +28,9 @@ export function createSessions(): EdgeServices['sessions'] {
       s.pairs = s.pairs.filter((p) => p.id !== pairId).map((p, i) => ({ ...p, index: i + 1 }))
       return structuredClone(s)
     },
+    async discard(sessionId) {
+      sessionStore.delete(sessionId)
+      if (activeId === sessionId) activeId = null
+    },
   }
 }

@@ -30,6 +30,7 @@ export interface EdgeServices {
   sessions: {
     create(input: { operatorName: string | null; name: string; variety: string | null }): Promise<Session>
     deletePair(sessionId: string, pairId: string): Promise<Session>
+    discard(sessionId: string): Promise<void>
   }
   submission: { submit(sessionId: string, onStep: (s: SubmitStep) => void): Promise<{ queuedPairs: number }> }
   training: { capturePair(): Promise<CapturePair>; stats(): Promise<{ captured: number; savedForExport: number; last: string | null }> }
