@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test'
+import { open, seed } from './helpers'
+
+test.beforeEach(async ({ page }) => seed(page))
+
+test('settings shows device rows and about without Roboflow fields', async ({ page }) => {
+  await open(page, '/settings')
+  await expect(page.getByText('Pairs on disk')).toBeVisible()
+  await expect(page.getByText('GrainVision Edge')).toBeVisible()
+  await expect(page.getByText('Rice chalkiness research screening, not an official grade')).toBeVisible()
+  await page.getByRole('button', { name: /CONFIGURATION/ }).click()
+  await expect(page.getByText('Roboflow')).toHaveCount(0)
+  await page.getByLabel('Device Secret').fill('hunter2')
+  await expect(page.getByLabel('Device Secret')).toHaveAttribute('type', 'password')
+  await page.getByRole('button', { name: 'Show secret' }).click()
+  await expect(page.getByLabel('Device Secret')).toHaveAttribute('type', 'text')
+})
+
+test('save configuration: failure then success', async ({ page }) => {
+  await open(page, '/settings', 'save-fail')
+  await page.getByRole('button', { name: /CONFIGURATION/ }).click()
+  await page.getByLabel('API Base URL').fill('http://localhost:3002')
+  await page.getByRole('button', { name: 'Save Configuration' }).click()
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('Save failed: check app permissions')
+  await page.getByRole('button', { name: 'Save Configuration' }).click()
+  await expect(page.getByText('Saved: restart the app for changes to take effect')).toBeVisible()
+})
+
+test('edge mode change is reflected in the device rows after save', async ({ page }) => {
+  await open(page, '/settings')
+  await page.getByRole('button', { name: /CONFIGURATION/ }).click()
+  await page.getByRole('combobox', { name: 'Edge Mode' }).click()
+  await page.getByRole('option', { name: 'Training' }).click()
+  await page.getByRole('button', { name: 'Save Configuration' }).click()
+  await expect(page.getByText('Saved: restart the app')).toBeVisible()
+  await expect(page.getByText('Training', { exact: true }).first()).toBeVisible()
+})
+
+test('theme persists after reload', async ({ page }) => {
+  await open(page, '/settings')
+  const html = page.locator('html')
+  await expect(html).toHaveClass(/dark/)
+  await page.getByRole('switch', { name: 'Dark mode' }).click()
+  await expect(html).not.toHaveClass(/dark/)
+  await expect(page.getByText('Light mode')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Light mode')).toBeVisible()
+  await expect(html).not.toHaveClass(/dark/)
+})
+
+test('reset device confirms then returns to region selection', async ({ page }) => {
+  await open(page, '/settings')
+  await page.getByRole('button', { name: 'Reset device (demo)' }).click()
+  await expect(page.getByText('Reset device?')).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Reset device (demo)' }).click()
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await expect(page.getByText('Select Your Region')).toBeVisible()
+})
