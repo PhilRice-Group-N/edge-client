@@ -28,6 +28,7 @@ test('full analysis flow with 3 captures, preview, submit and done', async ({ pa
 
   for (let i = 1; i <= 3; i++) {
     await capture(page)
+    await expect(page.getByRole('button', { name: 'Back' })).toBeDisabled()
     await expect(page.getByText('Switching NIR and white light, hold still')).toBeVisible()
     await expect(page.getByText(`${i} pairs captured`)).toBeVisible()
   }

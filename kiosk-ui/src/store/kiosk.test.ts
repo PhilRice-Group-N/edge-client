@@ -38,6 +38,20 @@ describe('kiosk store', () => {
     expect(store.getState().session).toBeNull()
   })
 
+  it('binds a pending capture to its originating session', async () => {
+    const store = await freshStore()
+    await store.getState().startSession({ name: 'Session A', variety: null })
+    const pendingA = store.getState().capturePair()
+    await store.getState().startSession({ name: 'Session B', variety: null })
+    await pendingA
+    await store.getState().capturePair()
+    const pairs = store.getState().session?.pairs ?? []
+    expect(pairs).toHaveLength(1)
+    expect(pairs[0].index).toBe(1)
+    expect(await store.getState().submitSession()).toBe(true)
+    expect(store.getState().submit.queuedPairs).toBe(1)
+  })
+
   it('records a capture error then recovers on retry', async () => {
     const store = await freshStore('?scenario=capture-qc-fail')
     await store.getState().startSession({ name: 'A', variety: null })

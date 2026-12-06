@@ -2,7 +2,7 @@ import { ServiceError, type CapturePair, type EdgeServices } from '../types'
 import { DELAYS, delay } from './fixtures'
 import { syntheticImage } from './images'
 import { oneShot, type Scenario } from './scenario'
-import { activeSession } from './sessions'
+import { activeSession, sessionStore } from './sessions'
 
 let counter = 0
 
@@ -22,11 +22,12 @@ export function createCapture(sc: Scenario): EdgeServices['capture'] {
   const qc = oneShot(sc, 'capture-qc-fail')
   return {
     async capturePair() {
+      const originId = activeSession()?.id
       await delay(DELAYS.capture)
       if (timeout()) throw new ServiceError('capture_timeout')
       if (qc()) throw new ServiceError('capture_qc_failed')
-      // The mock attaches the pair to the active session, like the device would.
-      const session = activeSession()
+      // Attach the pair only if the originating session still exists.
+      const session = originId ? sessionStore.get(originId) : undefined
       const pair = makePair((session?.pairs.length ?? 0) + 1)
       session?.pairs.push(pair)
       return structuredClone(pair)

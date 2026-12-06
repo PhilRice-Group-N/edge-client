@@ -35,7 +35,7 @@ export function Capture() {
     <ScreenShell>
       <TopBar
         left={
-          <Button variant="ghost" onClick={back}>
+          <Button variant="ghost" disabled={busy} onClick={back}>
             <ArrowLeft size={20} /> Back
           </Button>
         }
