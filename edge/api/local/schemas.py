@@ -1,5 +1,6 @@
 """Typed local API wire models."""
 
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -9,6 +10,10 @@ from pydantic.alias_generators import to_camel
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Mode = Literal["production", "training"]
+CANONICAL_UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
 
 
 class WireModel(BaseModel):
@@ -66,6 +71,16 @@ class RegisterRequest(RequestModel):
 
 class ClaimRequest(RequestModel):
     device_id: UUID
+
+    @field_validator("device_id", mode="before")
+    @classmethod
+    def canonical_device_id(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("deviceId must be a hyphenated UUID")
+        value = value.strip()
+        if not CANONICAL_UUID_RE.fullmatch(value):
+            raise ValueError("deviceId must be a hyphenated UUID")
+        return value.lower()
 
 
 class CaptureRequest(RequestModel):

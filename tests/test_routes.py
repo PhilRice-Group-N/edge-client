@@ -97,7 +97,10 @@ def test_delete_pair_and_discard(client):
 
 
 def test_claim_normalizes_and_create_trims(client):
-    claim = client.post("/local/device/claim", json=REQUESTS["device.claim"])
+    claim = client.post(
+        "/local/device/claim", json={"deviceId": "  6D6D7340-0786-4438-AFAE-0C85246DF650  "}
+    )
+    assert claim.status_code == 200
     assert claim.json()["id"] == "6d6d7340-0786-4438-afae-0c85246df650"
     created = client.post("/local/sessions", json=REQUESTS["sessions.create"]).json()
     assert (created["name"], created["operatorName"], created["variety"]) == (
@@ -106,3 +109,17 @@ def test_claim_normalizes_and_create_trims(client):
         "Rice",
     )
     assert created["storageLabel"].startswith("Rice_")
+
+
+@pytest.mark.parametrize(
+    "device_id",
+    [
+        "{6d6d7340-0786-4438-afae-0c85246df650}",
+        "6d6d734007864438afae0c85246df650",
+        "urn:uuid:6d6d7340-0786-4438-afae-0c85246df650",
+    ],
+)
+def test_claim_rejects_noncanonical_uuid(client, device_id):
+    response = client.post("/local/device/claim", json={"deviceId": device_id})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid"
