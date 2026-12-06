@@ -19,6 +19,7 @@ def test_envelopes_and_unknown_paths(client):
     response = client.get("/local/sessions")
     assert response.status_code == 405
     assert response.json() == {"error": {"code": "invalid", "message": "Invalid request"}}
+    assert response.headers["allow"] == "POST"
 
 
 def test_unhandled_exception_is_sanitized():

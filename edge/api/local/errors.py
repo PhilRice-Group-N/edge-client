@@ -38,9 +38,13 @@ class LocalApiError(Exception):
         self.message = message
 
 
-def error_response(status_code: int, code: ServiceErrorCode, message: str) -> JSONResponse:
+def error_response(
+    status_code: int, code: ServiceErrorCode, message: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
     return JSONResponse(
-        status_code=status_code, content={"error": {"code": code, "message": message}}
+        status_code=status_code,
+        content={"error": {"code": code, "message": message}},
+        headers=headers,
     )
 
 
@@ -55,7 +59,7 @@ async def validation_error_handler(_request: Request, _exc: RequestValidationErr
 async def http_error_handler(_request: Request, exc: HTTPException) -> JSONResponse:
     code = ServiceErrorCode.NOT_FOUND if exc.status_code == 404 else ServiceErrorCode.INVALID
     message = "Not found" if code == ServiceErrorCode.NOT_FOUND else "Invalid request"
-    return error_response(exc.status_code, code, message)
+    return error_response(exc.status_code, code, message, headers=exc.headers)
 
 
 async def unexpected_error_handler(_request: Request, exc: Exception) -> JSONResponse:
