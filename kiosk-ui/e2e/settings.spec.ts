@@ -58,3 +58,16 @@ test('reset device confirms then returns to region selection', async ({ page }) 
   await page.getByRole('button', { name: 'Reset', exact: true }).click()
   await expect(page.getByText('Select Your Region')).toBeVisible()
 })
+
+test('prefers-reduced-motion zeroes splash progress fill and switch thumb transitionDuration', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page, '/')
+  const fill = page.getByRole('progressbar', { name: 'Loading' }).locator('> div')
+  await expect(fill).toBeVisible()
+  expect(await fill.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s')
+
+  await open(page, '/settings')
+  const thumb = page.getByRole('switch', { name: 'Dark mode' }).locator('> span')
+  await expect(thumb).toBeVisible()
+  expect(await thumb.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s')
+})
