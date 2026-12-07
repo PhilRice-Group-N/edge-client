@@ -75,11 +75,11 @@ export function Capture() {
                   <p className="font-semibold">Sample {p.index}</p>
                   <p className="text-sm text-fg-muted">{formatTime(p.capturedAt)}</p>
                 </div>
-                <figure className="text-center text-[10px] text-fg-muted">
+                <figure className="text-center text-xs whitespace-nowrap text-fg-muted">
                   <img src={p.nirUrl} alt={`Sample ${p.index} NIR 850 nm`} className="h-12 w-[72px] rounded-sm object-cover" />
                   NIR 850 nm
                 </figure>
-                <figure className="text-center text-[10px] text-fg-muted">
+                <figure className="text-center text-xs whitespace-nowrap text-fg-muted">
                   <img src={p.rgbUrl} alt={`Sample ${p.index} RGB`} className="h-12 w-[72px] rounded-sm object-cover" />
                   RGB
                 </figure>

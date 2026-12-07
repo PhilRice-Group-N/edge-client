@@ -1,18 +1,34 @@
 :root {
+  color-scheme: light;
   --bg: #f3f1e7;
   --surface: #ffffff;
-  --surface-2: #e9efe4;
+  --surface-2: #e7efe5;
   --border: #d5dccf;
+  --border-strong: #6b7f70;
   --fg: #0e1a13;
-  --fg-muted: #55665a;
-  --primary: #1e5b35;
-  --primary-hover: #2f7d4a;
-  --primary-fg: #f3f1e7;
-  --accent: #2f7d4a;
+  --fg-muted: #4d5f53;
+  --primary: #1b5e3b;
+  --primary-hover: #134a2d;
+  --primary-fg: #ffffff;
+  --accent: #047857;
+  --accent-subtle: #e3f4ec;
+  --accent-subtle-fg: #065f46;
+  --focus-ring: #047857;
   --lime: #5f8f2e;
-  --warning: #b07a14;
-  --danger: #b4533f;
-  --success: #2f7d4a;
+  --warning: #8a5300;
+  --warning-subtle: #fbf1dc;
+  --danger: #b42318;
+  --danger-subtle: #fdecea;
+  --success: #15703d;
+  --success-subtle: #e6f4ea;
+  --info: #1f5e78;
+  --info-subtle: #e5f1f6;
+  --disabled-bg: #e4e8e1;
+  --disabled-fg: #69756c;
+  --on-gradient: #f3f1e7;
+  --progress-track: rgb(0 0 0 / 0.3);
+  --progress-fill: #a5d66b;
+  --overlay: rgb(4 12 8 / 0.6);
   --gradient-onboarding: linear-gradient(135deg, #0f3b24 0%, #1f5d37 35%, #569761 65%, #eef6e4 100%);
   --font-sans: Poppins, ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
@@ -25,23 +41,42 @@
   --radius-2: 12px;
   --radius-3: 16px;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.12);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.18);
   --touch-min: 56px;
   --duration-fast: 150ms;
   --duration-base: 200ms;
 }
 
 .dark {
-  --bg: #0e1a13;
-  --surface: #16261c;
-  --surface-2: #1e3326;
-  --border: #2c4535;
-  --fg: #f3f1e7;
-  --fg-muted: #a9b8ac;
-  --accent: #4caf6a;
+  color-scheme: dark;
+  --bg: #0b1611;
+  --surface: #12211a;
+  --surface-2: #1a2e23;
+  --border: #29402f;
+  --border-strong: #6a8a74;
+  --fg: #f1f0e6;
+  --fg-muted: #a8b9ad;
+  --primary: #34d399;
+  --primary-hover: #6ee7b7;
+  --primary-fg: #04261a;
+  --accent: #34d399;
+  --accent-subtle: #123526;
+  --accent-subtle-fg: #6ee7b7;
+  --focus-ring: #6ee7b7;
   --lime: #a5d66b;
-  --warning: #e0a93b;
-  --danger: #ff8a80;
-  --success: #4caf6a;
+  --warning: #f0b54a;
+  --warning-subtle: #33270d;
+  --danger: #ff8f80;
+  --danger-subtle: #3a1714;
+  --success: #4ade80;
+  --success-subtle: #12301d;
+  --info: #7cc6dd;
+  --info-subtle: #10293a;
+  --disabled-bg: #1a2a21;
+  --disabled-fg: #7f9184;
+  --overlay: rgb(0 0 0 / 0.7);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {
