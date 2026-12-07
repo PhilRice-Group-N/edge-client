@@ -4,6 +4,7 @@ import { DELAYS, DEMO_DEVICE_ID, delay } from './fixtures'
 import { oneShot, type Scenario } from './scenario'
 import { sessionStore } from './sessions'
 
+// Keep key and 'light' fallback rule in sync with public/theme-boot.js.
 const KEY = 'gv.theme'
 
 export function createSettings(sc: Scenario): EdgeServices['settings'] {
