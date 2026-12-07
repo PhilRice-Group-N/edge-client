@@ -16,7 +16,7 @@ export function Field({ label, hint, error, mono, onClear, trailing, className, 
   const id = useId()
   return (
     <div className={cn('flex flex-col gap-1', className)}>
-      <label htmlFor={id} className="text-sm font-medium text-fg-muted">
+      <label htmlFor={id} className="text-sm font-medium text-fg">
         {label}
       </label>
       <div className="relative flex items-center">
@@ -24,8 +24,8 @@ export function Field({ label, hint, error, mono, onClear, trailing, className, 
           id={id}
           aria-invalid={!!error}
           className={cn(
-            'h-[56px] w-full rounded-md border bg-surface px-4 text-base text-fg placeholder:text-fg-muted focus:border-accent',
-            error ? 'border-danger' : 'border-border',
+            'h-[56px] w-full rounded-md border bg-surface px-4 text-base text-fg placeholder:text-fg-muted focus:border-focus-ring disabled:cursor-not-allowed disabled:bg-disabled-bg disabled:text-disabled-fg',
+            error ? 'border-danger' : 'border-border-strong',
             mono && 'font-mono',
             (onClear || trailing) && 'pr-[64px]',
           )}

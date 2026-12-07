@@ -22,7 +22,7 @@ export function Claim() {
       title="Claim Existing Device"
       subtitle="Enter the device ID shown on the original QR screen."
       left={
-        <Button variant="ghost" disabled={busy} className="text-[#f3f1e7] hover:text-fg" onClick={() => void navigate({ to: '/setup/region' })}>
+        <Button variant="ghost" disabled={busy} className="text-on-gradient hover:text-fg" onClick={() => void navigate({ to: '/setup/region' })}>
           <ArrowLeft size={20} /> Back
         </Button>
       }
