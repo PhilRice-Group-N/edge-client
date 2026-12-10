@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -23,6 +33,9 @@ class CaptureSession(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     capture_source: Mapped[str] = mapped_column(String(32), nullable=False)
+    device_id: Mapped[str | None] = mapped_column(String(36))
+    sample_id: Mapped[str | None] = mapped_column(String(36))
+    cultivar_id: Mapped[str | None] = mapped_column(String(36))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     metadata_json: Mapped[str | None] = mapped_column(Text)
@@ -34,16 +47,23 @@ class ImagePair(Base):
     __table_args__ = (
         CheckConstraint("length(rgb_sha256) = 64", name="ck_image_pairs_rgb_sha256_length"),
         CheckConstraint("length(nir_sha256) = 64", name="ck_image_pairs_nir_sha256_length"),
-        Index("ix_image_pairs_capture_session_id", "capture_session_id"),
+        CheckConstraint("exposure >= 0", name="ck_image_pairs_exposure_nonnegative"),
+        CheckConstraint("gain >= 0", name="ck_image_pairs_gain_nonnegative"),
+        Index("ix_image_pairs_session_id", "session_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    capture_session_id: Mapped[str] = mapped_column(
+    session_id: Mapped[str] = mapped_column(
         ForeignKey("capture_sessions.id", ondelete="RESTRICT"), nullable=False
     )
     rgb_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     nir_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    exposure: Mapped[int] = mapped_column(Integer, nullable=False)
+    gain: Mapped[int] = mapped_column(Integer, nullable=False)
+    illumination_state: Mapped[str] = mapped_column(String(32), nullable=False)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    qc_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    qc_flags_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     metadata_json: Mapped[str | None] = mapped_column(Text)
     capture_session: Mapped[CaptureSession] = relationship(back_populates="image_pairs")
     outbox: Mapped[SyncOutbox | None] = relationship(back_populates="image_pair", uselist=False)
@@ -56,18 +76,31 @@ class SyncOutbox(Base):
             "status IN ('pending', 'acknowledged', 'quarantined_conflict')",
             name="ck_sync_outbox_status",
         ),
-        Index("ix_sync_outbox_status_created_at", "status", "created_at"),
+        CheckConstraint("retry_count >= 0", name="ck_sync_outbox_retry_count_nonnegative"),
+        CheckConstraint(
+            "length(payload_sha256) = 64 AND payload_sha256 NOT GLOB '*[^0-9a-f]*'",
+            name="ck_sync_outbox_payload_sha256",
+        ),
+        UniqueConstraint("idempotency_key", name="uq_sync_outbox_idempotency_key"),
+        Index("ix_sync_outbox_status_next_attempt", "status", "next_attempt_at"),
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(String(36), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     image_pair_id: Mapped[str] = mapped_column(
         ForeignKey("image_pairs.id", ondelete="RESTRICT"), nullable=False, unique=True
     )
+    run_id: Mapped[str | None] = mapped_column(String(36))
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
+    )
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
     image_pair: Mapped[ImagePair] = relationship(back_populates="outbox")
