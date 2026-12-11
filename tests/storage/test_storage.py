@@ -328,6 +328,33 @@ def test_pair_and_outbox_commit_atomically_with_stable_retry_identity(tmp_path):
     engine.dispose()
 
 
+def test_concurrent_stale_retry_updates_increment_database_counter(tmp_path):
+    engine, session = _session_with_capture(tmp_path)
+    pair = _persist(CaptureRepository(session, BlobStore(tmp_path / "media")))
+    outbox_id = session.query(SyncOutbox).filter_by(image_pair_id=pair.id).one().id
+    session.commit()
+    second_session = create_session_factory(engine)()
+    first_entry = session.get(SyncOutbox, outbox_id)
+    second_entry = second_session.get(SyncOutbox, outbox_id)
+    assert first_entry is not None and second_entry is not None
+
+    now = datetime.now(UTC)
+    OutboxRepository(session).defer_retry(first_entry, now + timedelta(minutes=1), error="one")
+    OutboxRepository(second_session).defer_retry(
+        second_entry, now + timedelta(minutes=2), error="two"
+    )
+
+    session.expire_all()
+    reloaded = session.get(SyncOutbox, outbox_id)
+    assert reloaded is not None
+    assert reloaded.retry_count == 2
+    assert reloaded.next_attempt_at.replace(tzinfo=UTC) == now + timedelta(minutes=2)
+    assert reloaded.last_error == "two"
+    second_session.close()
+    session.close()
+    engine.dispose()
+
+
 class SimulatedCrash(BaseException):
     pass
 

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from edge.storage.blob_store import BlobStore
@@ -166,12 +166,23 @@ class OutboxRepository:
     def defer_retry(
         self, entry: SyncOutbox, next_attempt_at: datetime, *, error: str | None = None
     ) -> None:
-        if entry.status != "pending":
+        # Use a database-side increment so concurrent workers cannot both
+        # overwrite the retry count from the same stale ORM snapshot.
+        result = self.session.execute(
+            update(SyncOutbox)
+            .where(SyncOutbox.id == entry.id, SyncOutbox.status == "pending")
+            .values(
+                retry_count=SyncOutbox.retry_count + 1,
+                next_attempt_at=next_attempt_at,
+                last_error=error,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            self.session.rollback()
             raise ValueError("only pending outbox entries can be retried")
-        entry.retry_count += 1
-        entry.next_attempt_at = next_attempt_at
-        entry.last_error = error
         self.session.commit()
+        self.session.expire(entry)
 
     def mark_acknowledged_after_verified_commit(
         self, entry: SyncOutbox, *, acknowledged_at: datetime | None = None
