@@ -213,6 +213,10 @@ def test_blob_store_deduplicates_without_replacing_and_detects_tampering(tmp_pat
     path.write_bytes(b"tampered")
     with pytest.raises(BlobIntegrityError):
         store.verify(digest)
+    with pytest.raises(BlobIntegrityError):
+        store.put(b"same media bytes")
+    assert path.read_bytes() == b"tampered"
+    assert len(list((store.root / ".locks").glob("*.lock"))) <= 256
 
 
 def test_blob_write_fails_if_readonly_mode_cannot_be_set(tmp_path, monkeypatch):
@@ -262,16 +266,19 @@ def _session_with_capture(tmp_path):
 
 
 def _persist(repository, session_id="session-1", **kwargs):
+    defaults = {
+        "exposure": 1200,
+        "gain": 8,
+        "illumination_state": "nir_on",
+        "qc_status": "passed",
+        "qc_flags": [],
+    }
+    defaults.update(kwargs)
     return repository.persist_pair(
         session_id,
         b"rgb",
         b"nir",
-        exposure=1200,
-        gain=8,
-        illumination_state="nir_on",
-        qc_status="passed",
-        qc_flags=[],
-        **kwargs,
+        **defaults,
     )
 
 
@@ -351,6 +358,95 @@ def test_concurrent_stale_retry_updates_increment_database_counter(tmp_path):
     assert reloaded.next_attempt_at.replace(tzinfo=UTC) == now + timedelta(minutes=2)
     assert reloaded.last_error == "two"
     second_session.close()
+    session.close()
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("first_transition", "second_transition"),
+    [
+        ("quarantine", "acknowledge"),
+        ("acknowledge", "quarantine"),
+    ],
+)
+def test_outbox_transitions_reject_stale_pending_state(
+    tmp_path, first_transition, second_transition
+):
+    engine, first_session = _session_with_capture(tmp_path)
+    pair = _persist(CaptureRepository(first_session, BlobStore(tmp_path / "media")))
+    outbox_id = first_session.query(SyncOutbox).filter_by(image_pair_id=pair.id).one().id
+    first_session.commit()
+    second_session = create_session_factory(engine)()
+    first_entry = first_session.get(SyncOutbox, outbox_id)
+    second_entry = second_session.get(SyncOutbox, outbox_id)
+    assert first_entry is not None and second_entry is not None
+    repositories = (OutboxRepository(first_session), OutboxRepository(second_session))
+    entries = (first_entry, second_entry)
+
+    def transition(repository, entry, name):
+        if name == "quarantine":
+            repository.quarantine_conflict(entry, reason="digest mismatch")
+        else:
+            repository.mark_acknowledged_after_verified_commit(entry)
+
+    transition(repositories[0], entries[0], first_transition)
+    with pytest.raises(ValueError, match="only pending"):
+        transition(repositories[1], entries[1], second_transition)
+
+    first_session.expire_all()
+    final_entry = first_session.get(SyncOutbox, outbox_id)
+    assert final_entry is not None
+    assert final_entry.status == (
+        "quarantined_conflict" if first_transition == "quarantine" else "acknowledged"
+    )
+    second_session.close()
+    first_session.close()
+    engine.dispose()
+
+
+def test_repository_normalizes_aware_datetimes_and_rejects_naive(tmp_path):
+    engine, session = _session_with_capture(tmp_path)
+    repository = CaptureRepository(session, BlobStore(tmp_path / "media"))
+    local_time = datetime.fromisoformat("2026-01-01T12:00:00+08:00")
+    pair = _persist(repository, captured_at=local_time)
+    outbox = session.query(SyncOutbox).filter_by(image_pair_id=pair.id).one()
+    session.expire(pair, ["captured_at"])
+    assert pair.captured_at == datetime(2026, 1, 1, 4, tzinfo=UTC)
+    assert json.loads(outbox.payload_json)["payload"]["captured_at"] == (
+        "2026-01-01T04:00:00+00:00"
+    )
+    with pytest.raises(ValueError, match="started_at must include a timezone"):
+        repository.create_session("dataset_replay", started_at=datetime(2026, 1, 1))
+    with pytest.raises(ValueError, match="now must include a timezone"):
+        OutboxRepository(session).pending(now=datetime(2026, 1, 1))
+    with pytest.raises(ValueError, match="next_attempt_at must include a timezone"):
+        OutboxRepository(session).defer_retry(outbox, datetime(2026, 1, 1))
+    session.close()
+    engine.dispose()
+
+
+@pytest.mark.parametrize("field", ["exposure", "gain"])
+def test_capture_rejects_boolean_exposure_and_gain_before_blob_write(tmp_path, field):
+    engine, session = _session_with_capture(tmp_path)
+    calls = []
+    store = BlobStore(tmp_path / "media", stage_hook=lambda stage: calls.append(stage))
+    kwargs = {field: True}
+    with pytest.raises(ValueError, match="nonnegative integers"):
+        _persist(CaptureRepository(session, store), **kwargs)
+    assert calls == []
+    assert not list((tmp_path / "media").rglob(".blob-*"))
+    session.close()
+    engine.dispose()
+
+
+def test_invalid_float_metadata_fails_before_blob_write(tmp_path):
+    engine, session = _session_with_capture(tmp_path)
+    calls = []
+    store = BlobStore(tmp_path / "media", stage_hook=lambda stage: calls.append(stage))
+    with pytest.raises(ValueError, match="non-integer numeric"):
+        _persist(CaptureRepository(session, store), metadata={"temperature": 23.5})
+    assert calls == []
+    assert not list((tmp_path / "media").rglob(".blob-*"))
     session.close()
     engine.dispose()
 

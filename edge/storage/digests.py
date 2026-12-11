@@ -25,7 +25,12 @@ def _require_integer_numbers(value: Any, path: str = "payload") -> None:
 
 
 def canonical_sync_envelope(envelope: dict[str, Any]) -> str:
-    """Return the WG3 v1 UTF-8 JSON canonical form for a sync envelope."""
+    """Return WG3 v1 canonical UTF-8 JSON for an envelope.
+
+    WG3 v1 permits integer numeric values and rejects floats; booleans remain
+    valid JSON values. Sensor metadata must therefore encode measurements as
+    integers (for example, a scaled integer) when included in this envelope.
+    """
     if set(envelope) != SYNC_ENVELOPE_FIELDS:
         missing = sorted(SYNC_ENVELOPE_FIELDS - set(envelope))
         extra = sorted(set(envelope) - SYNC_ENVELOPE_FIELDS)

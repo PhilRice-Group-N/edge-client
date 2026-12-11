@@ -17,7 +17,12 @@ else:
 
 
 class BlobIntegrityError(ValueError):
-    """Raised when a digest path contains bytes that do not match its name."""
+    """Raised when a digest path contains bytes that do not match its name.
+
+    Writes fail closed on corruption: ``put`` does not replace or delete an
+    unexpected existing object, preserving evidence and avoiding unsafe repair.
+    Operators must explicitly quarantine/repair the store out of band.
+    """
 
 
 class BlobStore:
@@ -93,7 +98,9 @@ class BlobStore:
     def _digest_lock(self, digest: str) -> Iterator[None]:
         lock_dir = self.root / ".locks"
         lock_dir.mkdir(parents=True, exist_ok=True)
-        lock_path = lock_dir / f"{digest}.lock"
+        # A fixed 256-lock stripe set bounds inode use regardless of blob count.
+        # Different digests in one shard may serialize, which is harmless.
+        lock_path = lock_dir / f"{digest[:2]}.lock"
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         try:
             if os.fstat(fd).st_size == 0:
@@ -116,6 +123,7 @@ class BlobStore:
             os.close(fd)
 
     def put(self, data: bytes) -> str:
+        """Persist bytes immutably; corrupted existing digest paths fail closed."""
         digest = self.digest(data)
         target = self.path_for(digest)
         self._ensure_directories(target.parent)

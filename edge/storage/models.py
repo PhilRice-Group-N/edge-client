@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     CheckConstraint,
@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
     func,
 )
@@ -20,6 +21,25 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 class Base(DeclarativeBase):
     pass
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Store instants as UTC-naive SQLite values and return aware UTC values."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("datetime values must include a timezone")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect):
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC)
 
 
 class CaptureSession(Base):
@@ -36,8 +56,8 @@ class CaptureSession(Base):
     device_id: Mapped[str | None] = mapped_column(String(36))
     sample_id: Mapped[str | None] = mapped_column(String(36))
     cultivar_id: Mapped[str | None] = mapped_column(String(36))
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     metadata_json: Mapped[str | None] = mapped_column(Text)
     image_pairs: Mapped[list[ImagePair]] = relationship(back_populates="capture_session")
 
@@ -61,7 +81,7 @@ class ImagePair(Base):
     exposure: Mapped[int] = mapped_column(Integer, nullable=False)
     gain: Mapped[int] = mapped_column(Integer, nullable=False)
     illumination_state: Mapped[str] = mapped_column(String(32), nullable=False)
-    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     qc_status: Mapped[str] = mapped_column(String(32), nullable=False)
     qc_flags_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     metadata_json: Mapped[str | None] = mapped_column(Text)
@@ -95,12 +115,12 @@ class SyncOutbox(Base):
     run_id: Mapped[str | None] = mapped_column(String(36))
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
+        UTCDateTime(), nullable=False, server_default=func.current_timestamp()
     )
     next_attempt_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
+        UTCDateTime(), nullable=False, server_default=func.current_timestamp()
     )
-    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
     image_pair: Mapped[ImagePair] = relationship(back_populates="outbox")

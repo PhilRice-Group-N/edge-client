@@ -18,6 +18,12 @@ from edge.storage.models import CaptureSession, ImagePair, SyncOutbox
 CAPTURE_SOURCES = frozenset({"dataset_replay", "legacy_rpi_noir", "pi5_conveyor_v2"})
 
 
+def _as_utc(value: datetime, field: str) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field} must include a timezone")
+    return value.astimezone(UTC)
+
+
 class CaptureRepository:
     def __init__(self, session: Session, blob_store: BlobStore) -> None:
         self.session = session
@@ -36,13 +42,14 @@ class CaptureRepository:
     ) -> CaptureSession:
         if capture_source not in CAPTURE_SOURCES:
             raise ValueError(f"unsupported capture_source: {capture_source}")
+        started_at = _as_utc(started_at, "started_at") if started_at else datetime.now(UTC)
         capture = CaptureSession(
             id=session_id or str(uuid4()),
             capture_source=capture_source,
             device_id=device_id,
             sample_id=sample_id,
             cultivar_id=cultivar_id,
-            started_at=started_at or datetime.now(UTC),
+            started_at=started_at,
             metadata_json=json.dumps(metadata, ensure_ascii=False, sort_keys=True)
             if metadata is not None
             else None,
@@ -67,7 +74,14 @@ class CaptureRepository:
         before_commit: Callable[[], None] | None = None,
         after_commit: Callable[[], None] | None = None,
     ) -> ImagePair:
-        if exposure < 0 or gain < 0:
+        if (
+            isinstance(exposure, bool)
+            or not isinstance(exposure, int)
+            or isinstance(gain, bool)
+            or not isinstance(gain, int)
+            or exposure < 0
+            or gain < 0
+        ):
             raise ValueError("exposure and gain must be nonnegative integers")
         if not illumination_state or not qc_status:
             raise ValueError("illumination_state and qc_status are required")
@@ -78,10 +92,9 @@ class CaptureRepository:
         if capture is None:
             raise ValueError(f"capture session not found: {capture_session_id}")
 
-        # Durable blobs precede the SQLite transaction's single commit point.
-        rgb_digest = self.blob_store.put(rgb)
-        nir_digest = self.blob_store.put(nir)
-        captured_at = captured_at or datetime.now(UTC)
+        captured_at = _as_utc(captured_at, "captured_at") if captured_at else datetime.now(UTC)
+        rgb_digest = self.blob_store.digest(rgb)
+        nir_digest = self.blob_store.digest(nir)
         pair = ImagePair(
             id=pair_id or str(uuid4()),
             session_id=capture_session_id,
@@ -121,6 +134,10 @@ class CaptureRepository:
             "run_id": None,
         }
         payload_json = canonical_sync_envelope(envelope)
+        # Validate the entire envelope before durable blob I/O. The blob store
+        # is still written and synced before this transaction can commit.
+        if self.blob_store.put(rgb) != rgb_digest or self.blob_store.put(nir) != nir_digest:
+            raise RuntimeError("blob store returned a digest different from the content digest")
         outbox = SyncOutbox(
             id=str(uuid4()),
             idempotency_key=str(uuid4()),
@@ -154,7 +171,7 @@ class OutboxRepository:
     def pending(self, limit: int = 100, *, now: datetime | None = None) -> list[SyncOutbox]:
         if limit < 1:
             raise ValueError("limit must be positive")
-        due_time = now or datetime.now(UTC)
+        due_time = _as_utc(now, "now") if now else datetime.now(UTC)
         statement = (
             select(SyncOutbox)
             .where(SyncOutbox.status == "pending", SyncOutbox.next_attempt_at <= due_time)
@@ -166,6 +183,7 @@ class OutboxRepository:
     def defer_retry(
         self, entry: SyncOutbox, next_attempt_at: datetime, *, error: str | None = None
     ) -> None:
+        next_attempt_at = _as_utc(next_attempt_at, "next_attempt_at")
         # Use a database-side increment so concurrent workers cannot both
         # overwrite the retry count from the same stale ORM snapshot.
         result = self.session.execute(
@@ -187,16 +205,28 @@ class OutboxRepository:
     def mark_acknowledged_after_verified_commit(
         self, entry: SyncOutbox, *, acknowledged_at: datetime | None = None
     ) -> None:
-        if entry.status != "pending":
-            raise ValueError("only pending outbox entries can be acknowledged")
-        entry.status = "acknowledged"
-        entry.acknowledged_at = acknowledged_at or datetime.now(UTC)
-        entry.last_error = None
-        self.session.commit()
+        acknowledged_at = (
+            _as_utc(acknowledged_at, "acknowledged_at") if acknowledged_at else datetime.now(UTC)
+        )
+        self._transition_pending(
+            entry,
+            status="acknowledged",
+            acknowledged_at=acknowledged_at,
+            last_error=None,
+        )
 
     def quarantine_conflict(self, entry: SyncOutbox, *, reason: str) -> None:
-        if entry.status != "pending":
-            raise ValueError("only pending outbox entries can be quarantined")
-        entry.status = "quarantined_conflict"
-        entry.last_error = reason
+        self._transition_pending(entry, status="quarantined_conflict", last_error=reason)
+
+    def _transition_pending(self, entry: SyncOutbox, **values: Any) -> None:
+        result = self.session.execute(
+            update(SyncOutbox)
+            .where(SyncOutbox.id == entry.id, SyncOutbox.status == "pending")
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            self.session.rollback()
+            raise ValueError("only pending outbox entries can transition")
         self.session.commit()
+        self.session.expire(entry)
