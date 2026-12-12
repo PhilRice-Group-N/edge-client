@@ -3,12 +3,14 @@ import json
 import os
 import threading
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as Db
 
+from edge import sessions
 from edge.capture import capture_pair
 from edge.hal import CaptureBackend, CaptureBundle, CaptureBusy, CaptureFailed
 from edge.hal.replay import DatasetReplayBackend, write_synthetic_manifest
@@ -62,7 +64,8 @@ def test_replayed_pair_is_stored_with_its_original_digests(tmp_path, storage):
     entry = json.loads(manifest.read_text())["pairs"][0]
     with Db(engine) as db:
         session = create_session(db, name="Replay", storage_label="replay")
-        pair = capture_pair(db, blobs, DatasetReplayBackend(manifest), session.id)
+        pair, index = capture_pair(db, blobs, DatasetReplayBackend(manifest), session.id)
+        assert index == 1
         assert (pair.rgb_sha256, pair.nir_sha256) == (entry["rgb_sha256"], entry["nir_sha256"])
         assert (pair.capture_source, pair.is_synthetic) == ("dataset_replay", True)
         assert pair.provenance["original"] == entry["provenance"]
@@ -81,7 +84,8 @@ def test_digest_mismatch_is_rejected_and_nothing_is_stored(tmp_path, storage):
         assert db.scalar(select(func.count()).select_from(ImagePair)) == 0
         assert not [p for p in (blobs.root / "sha256").rglob("*") if p.is_file()]
         # The damaged pair is skipped, so the next capture replays the next pair.
-        assert capture_pair(db, blobs, backend, session.id).provenance["replay"]["pair_index"] == 1
+        pair, _ = capture_pair(db, blobs, backend, session.id)
+        assert pair.provenance["replay"]["pair_index"] == 1
 
 
 @pytest.mark.parametrize(
@@ -140,3 +144,67 @@ def test_concurrent_capture_is_serialized_and_the_second_is_busy():
     assert len(done) == 1
     with backend.capture() as bundle:  # the lock is free again
         assert bundle.rgb == b"r"
+
+
+def test_rejected_capture_does_not_consume_a_replay_pair(tmp_path, storage):
+    engine, blobs = storage
+    backend = DatasetReplayBackend(write_synthetic_manifest(tmp_path / "set", count=3))
+    with Db(engine) as db:
+        closed = create_session(db, name="Closed", storage_label="closed")
+        capture_pair(db, blobs, backend, closed.id)  # replays pair 0
+        sessions.submit(db, closed.id)
+        with pytest.raises(sessions.SessionNotFound):
+            capture_pair(db, blobs, backend, uuid4())
+        with pytest.raises(sessions.SessionClosed):
+            capture_pair(db, blobs, backend, closed.id)
+        open_ = create_session(db, name="Open", storage_label="open")
+        pair, _ = capture_pair(db, blobs, backend, open_.id)
+        assert pair.provenance["replay"]["pair_index"] == 1
+
+
+def test_discard_waiting_on_a_capture_cannot_break_its_result(storage):
+    engine, blobs = storage
+    backend = BlockingBackend()
+    with Db(engine) as db:
+        session_id = create_session(db, name="Race", storage_label="race").id
+    result, errors = [], []
+
+    def run_capture():
+        with Db(engine) as db:
+            try:
+                result.append(capture_pair(db, blobs, backend, session_id)[1])
+            except Exception as exc:  # surfaced by the assert below
+                errors.append(exc)
+
+    def run_discard():
+        with Db(engine) as db, backend.locked(wait=True):
+            sessions.discard(db, session_id)
+
+    capturing = threading.Thread(target=run_capture)
+    capturing.start()
+    assert backend.entered.wait(5)
+    discarding = threading.Thread(target=run_discard)
+    discarding.start()
+    backend.release.set()
+    capturing.join(5)
+    discarding.join(5)
+    assert (errors, result) == ([], [1])
+    with Db(engine) as db:
+        assert db.scalar(select(func.count()).select_from(ImagePair)) == 0  # discard ran after
+
+
+def test_training_capture_never_replaces_a_pair(storage):
+    engine, blobs = storage
+    backend = SimulatedBackend()
+    with Db(engine) as db:
+        first, _ = capture_pair(db, blobs, backend, sessions.TRAINING_SESSION_ID, training=True)
+        _, index = capture_pair(
+            db,
+            blobs,
+            backend,
+            sessions.TRAINING_SESSION_ID,
+            training=True,
+            replace_pair_id=first.id,
+        )
+        assert index == 2
+        assert db.get(ImagePair, first.id) is not None

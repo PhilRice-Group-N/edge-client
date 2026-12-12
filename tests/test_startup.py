@@ -73,17 +73,20 @@ def test_process_smoke(tmp_path):
         [sys.executable, "-m", "edge"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
     )
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 20  # cold start runs migrations; slow on Windows
         while time.monotonic() < deadline:
             if proc.poll() is not None:
-                pytest.fail("service exited before health check")
+                pytest.fail(f"service exited before health check: {proc.stderr.read()!r}")
             try:
                 with urlopen(f"http://127.0.0.1:{port}/local/health", timeout=0.5) as response:
                     assert response.status == 200
                     return
             except OSError:
                 time.sleep(0.1)
-        pytest.fail("service did not become healthy within 10 seconds")
-    finally:
         proc.terminate()
-        proc.wait(timeout=5)
+        _, stderr = proc.communicate(timeout=5)
+        pytest.fail(f"service did not become healthy within 20 seconds: {stderr!r}")
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=5)
