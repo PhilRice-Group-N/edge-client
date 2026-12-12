@@ -7,7 +7,14 @@ name = "grainvision-edge"
 version = "0.1.0"
 description = "Provisional local GrainVision edge service"
 requires-python = ">=3.12,<3.13"
-dependencies = ["fastapi>=0.115,<1.0", "pydantic>=2.9,<3.0", "pydantic-settings>=2.6,<3.0", "uvicorn>=0.32,<1.0"]
+dependencies = [
+    "alembic>=1.13,<2.0",
+    "fastapi>=0.115,<1.0",
+    "pydantic>=2.9,<3.0",
+    "pydantic-settings>=2.6,<3.0",
+    "sqlalchemy>=2.0,<3.0",
+    "uvicorn>=0.32,<1.0",
+]
 
 [project.scripts]
 grainvision-edge = "edge.__main__:main"
@@ -17,6 +24,7 @@ include = ["edge*"]
 
 [tool.setuptools.package-data]
 "edge.api.local" = ["openapi.json", "fixtures/*.json"]
+"edge.storage" = ["migrations/script.py.mako"]
 
 [tool.ruff]
 target-version = "py312"
@@ -32,3 +40,7 @@ select = ["E", "F", "I", "UP", "B", "TID"]
 testpaths = ["tests"]
 addopts = "-ra"
 pythonpath = ["."]
+
+[tool.alembic]
+script_location = "%(here)s/edge/storage/migrations"
+file_template = "%%(rev)s_%%(slug)s"

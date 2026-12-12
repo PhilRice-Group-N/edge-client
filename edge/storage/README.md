@@ -1,0 +1,88 @@
+# `edge/storage`: local persistence (EDGE-M1-02 #5)
+
+SQLAlchemy 2 + Alembic on SQLite WAL, a SHA-256 content-addressed blob store, and the
+`sync_outbox` table (ADR-2). It is a library: no `/local` route uses it yet. #6 wires the
+session and pair endpoints to it, and #8 builds the outbox worker on it.
+
+**The schema is proposed.** It is edge-owned but must stay aligned with the contracts ERD, so it
+needs Shared Edge approval before it is final.
+
+## Layout
+
+```
+<data_dir>/edge.sqlite3                SQLite, journal_mode=WAL, synchronous=FULL, foreign_keys=ON
+<data_dir>/blobs/sha256/<ab>/<digest>  immutable originals, mode 0444
+<data_dir>/blobs/tmp/                  in-flight writes; emptied at startup
+```
+
+`open_storage(data_dir)` is the startup path: it migrates the database to head and discards
+interrupted blob writes. Call it once, before any writer runs.
+
+## Guarantees
+
+- **Blob first, then one commit.** `record_pair` stores both originals (temp file, chmod
+  0444, fsync, rename, then fsync of every new directory), then inserts the image pair and its outbox row in one
+  transaction. A crash leaves at most an unreferenced blob, never a row without its blob.
+- **Identical bytes, one file.** The path is the digest; a second write of the same bytes is a
+  no-op.
+- **`synchronous=FULL`.** WAL's usual `NORMAL` can lose the last commits on power loss.
+- **`capture_source`** is limited to the contract values (`dataset_replay`, `legacy_rpi_noir`,
+  `pi5_conveyor_v2`) by a CHECK constraint. Synthetic data is marked by `is_synthetic`, which
+  every writer must set.
+- **Held outbox rows.** `next_attempt_at` NULL means held: the pair waits until the operator
+  submits the session, so pairs deleted or retaken during review are never uploaded. Training
+  pairs pass `held=False`. The worker (#8) picks only `pending` rows with
+  `next_attempt_at <= now`.
+- **Stable payload.** Each outbox row stores the exact JSON body, and `payload_sha256` hashes
+  those bytes, so every retry sends an identical request. The body's canonical form is
+  provisional until the api-server contract is aligned in EDGE-M2-02 #13.
+
+Not here: the sync transport, retention and cleanup (local data is never deleted before a
+verified acknowledgement), a `failed` outbox status (#8 adds it with a migration), and the
+DEVICES, ASSETS, JOB_QUEUE and run tables.
+
+## Integrity check
+
+```bash
+python -m edge.storage.check <data_dir>
+```
+
+It is read-only. It fails (exit 1) when SQLite's `integrity_check` fails, a pair's blob is
+missing or does not match its digest, a pair has no outbox row, or an outbox payload does not
+match `payload_sha256`. It reports unreferenced blobs with their total size but never deletes
+them. The crash-injection tests use the same check.
+
+## Migrations
+
+`migrate()` runs Alembic in code. From the repository root the CLI also works, for example to
+add a revision:
+
+```bash
+alembic -x db=<scratch>.sqlite3 upgrade head
+alembic -x db=<scratch>.sqlite3 revision --autogenerate -m "describe the change"
+```
+
+`render_as_batch=True` lets SQLite migrations alter tables and constraints. Once a device
+holds real data, change the schema only through new revisions.
+
+## Tests and their limits
+
+`tests/test_crash.py` kills a child process (`os._exit`) at each write stage: before the file
+fsync, before and after the rename, between the two blobs, and before and after the commit.
+Then it restarts the store, checks the invariants, and retakes the same capture. A process kill
+keeps the OS page cache, so **it does not prove power-loss safety.**
+
+### Power-cut procedure (for the hardware issues, EDGE-M3-02 #15 / EDGE-M3-03 #16)
+
+1. Run a script that captures synthetic pairs in a loop through `record_pair`.
+2. Cut power without shutting down, at random points, at least 20 times.
+3. After each boot, start the service (or call `open_storage`) and run
+   `python -m edge.storage.check <data_dir>`. Record the output as evidence.
+
+Any `FAIL` line is a defect. Unreferenced blobs are expected.
+
+### Storage hardware
+
+Software fsync cannot help if the medium acknowledges writes it has not persisted. Cheap SD
+cards often do. Use a reputable high-endurance SD card or a USB SSD on the Pi, and ideally a
+UPS HAT. This is unmeasured: no Raspberry Pi results exist yet.
