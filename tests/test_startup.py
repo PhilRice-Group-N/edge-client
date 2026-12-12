@@ -19,7 +19,10 @@ def test_factory_without_env_or_dist(monkeypatch, tmp_path):
             monkeypatch.delenv(key)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        "edge.app.Settings", lambda: Settings(kiosk_dist_dir=tmp_path / "missing", _env_file=None)
+        "edge.app.Settings",
+        lambda: Settings(
+            kiosk_dist_dir=tmp_path / "missing", data_dir=tmp_path / "data", _env_file=None
+        ),
     )
     with TestClient(create_app(), base_url="http://127.0.0.1") as client:
         body = client.get("/local/health").json()
@@ -59,12 +62,13 @@ def test_main_rejects_malformed_allowed_hosts_without_echo(monkeypatch, capsys):
     assert marker not in stderr
 
 
-def test_process_smoke():
+def test_process_smoke(tmp_path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = {key: value for key, value in os.environ.items() if not key.startswith("GV_EDGE_")}
     env["GV_EDGE_PORT"] = str(port)
+    env["GV_EDGE_DATA_DIR"] = str(tmp_path / "data")
     proc = subprocess.Popen(
         [sys.executable, "-m", "edge"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
     )

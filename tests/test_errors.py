@@ -3,6 +3,7 @@ from pathlib import Path
 
 from edge.api.local.errors import ServiceErrorCode
 from edge.app import create_app
+from edge.settings import Settings
 
 
 def test_codes_match_typescript():
@@ -22,10 +23,10 @@ def test_envelopes_and_unknown_paths(client):
     assert response.headers["allow"] == "POST"
 
 
-def test_unhandled_exception_is_sanitized():
+def test_unhandled_exception_is_sanitized(tmp_path):
     from fastapi.testclient import TestClient
 
-    app = create_app()
+    app = create_app(Settings(kiosk_dist_dir=tmp_path / "missing", data_dir=tmp_path / "data"))
 
     @app.get("/local/boom")
     def boom():

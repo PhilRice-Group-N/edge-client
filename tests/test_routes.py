@@ -1,8 +1,17 @@
+from uuid import uuid4
+
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
+from sqlalchemy import select
+from sqlalchemy.orm import Session as Db
 
 from edge.api.local.fixtures import FIXTURE_MODELS
 from edge.api.local.operations import EDGE_SERVICES_MAPPING
+from edge.app import create_app
+from edge.sessions import TRAINING_SESSION_ID
+from edge.settings import Settings
+from edge.storage.models import ImagePair, SyncOutbox
 
 REQUESTS = {
     "device.register": {"regionId": "region-3"},
@@ -24,14 +33,24 @@ STATUS = {
     "sessions.discard": 204,
     "settings.saveConfig": 204,
 }
-PATH_IDS = {"sessionId": "fixture-session-1", "pairId": "fixture-pair-1"}
+
+
+def new_session(client) -> str:
+    return client.post("/local/sessions", json=REQUESTS["sessions.create"]).json()["id"]
+
+
+def capture(client, session_id, replace=None):
+    body = {"replacePairId": replace} if replace else {}
+    return client.post(f"/local/sessions/{session_id}/pairs", json=body)
 
 
 @pytest.mark.parametrize(
     "operation", [row for row in EDGE_SERVICES_MAPPING if row.transport == "http"]
 )
 def test_operation_success(client, operation):
-    path = operation.path.format(**PATH_IDS)
+    session_id = new_session(client)
+    path_ids = {"sessionId": session_id, "pairId": capture(client, session_id).json()["id"]}
+    path = operation.path.format(**path_ids)
     response = client.request(
         operation.method.upper(),
         path,
@@ -82,18 +101,113 @@ def test_error_paths(client, method, path, data, status, code):
     assert response.json()["error"]["code"] == code
 
 
-def test_capture_replace_and_append(client):
-    base = "/local/sessions/fixture-session-1/pairs"
-    assert client.post(base, json={"replacePairId": "fixture-pair-1"}).json()["index"] == 1
-    assert client.post(base, json={"replacePairId": "unknown"}).json()["index"] == 2
-    assert client.post(base, json={}).json()["index"] == 2
+def test_capture_append_replace_and_delete_renumber(client):
+    session_id = new_session(client)
+    first, second, third = (capture(client, session_id).json() for _ in range(3))
+    assert [first["index"], second["index"], third["index"]] == [1, 2, 3]
+    retake = capture(client, session_id, replace=second["id"]).json()
+    assert (retake["index"], retake["source"]) == (2, "synthetic")
+    assert retake["id"] != second["id"]
+    assert capture(client, session_id, replace=str(uuid4())).json()["index"] == 4
+    pairs = client.delete(f"/local/sessions/{session_id}/pairs/{first['id']}").json()["pairs"]
+    assert [p["index"] for p in pairs] == [1, 2, 3]
+    assert [p["id"] for p in pairs][:2] == [retake["id"], third["id"]]
+    unchanged = client.delete(f"/local/sessions/{session_id}/pairs/not-a-pair").json()["pairs"]
+    assert unchanged == pairs
 
 
-def test_delete_pair_and_discard(client):
-    base = "/local/sessions/fixture-session-1/pairs/"
-    assert client.delete(base + "fixture-pair-1").json()["pairs"] == []
-    assert len(client.delete(base + "other-pair").json()["pairs"]) == 1
-    assert client.delete("/local/sessions/any-session").status_code == 204
+def test_submit_releases_held_pairs_and_closes_the_session(client):
+    session_id = new_session(client)
+    assert client.post(f"/local/sessions/{session_id}/submit").status_code == 409  # no pairs
+    pair_id = capture(client, session_id).json()["id"]
+    with Db(client.app.state.engine) as db:
+        assert db.scalar(select(SyncOutbox.next_attempt_at)) is None  # held until submit
+    assert client.post(f"/local/sessions/{session_id}/submit").json() == {
+        "queuedPairs": 1,
+        "step": "queued",
+    }
+    with Db(client.app.state.engine) as db:
+        assert db.scalar(select(SyncOutbox.next_attempt_at)) is not None
+    assert client.post(f"/local/sessions/{session_id}/submit").status_code == 409
+    assert capture(client, session_id).status_code == 409
+    assert client.delete(f"/local/sessions/{session_id}/pairs/{pair_id}").status_code == 409
+    assert client.delete(f"/local/sessions/{session_id}").status_code == 204
+    # Discard keeps a submitted session: its pairs are queued for sync.
+    assert client.delete(f"/local/sessions/{session_id}/pairs/{pair_id}").status_code == 409
+
+
+def test_discard_deletes_an_unsubmitted_session(client):
+    session_id = new_session(client)
+    capture(client, session_id)
+    assert client.delete(f"/local/sessions/{session_id}").status_code == 204
+    assert capture(client, session_id).status_code == 404
+    assert client.get("/local/settings/local-stats").json() == {"pairsOnDisk": 0}
+    assert client.delete(f"/local/sessions/{session_id}").status_code == 204
+
+
+def test_capture_while_locked_is_busy(client):
+    session_id = new_session(client)
+    with client.app.state.backend.locked():
+        response = capture(client, session_id)
+        assert client.post("/local/training/pairs").status_code == 504
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "invalid")
+    assert capture(client, session_id).status_code == 201
+
+
+def test_training_capture_stats_and_hidden_session(client):
+    assert client.get("/local/training/stats").json() == {
+        "captured": 0,
+        "savedForExport": 0,
+        "last": None,
+    }
+    pairs = [client.post("/local/training/pairs").json() for _ in range(2)]
+    assert [p["index"] for p in pairs] == [1, 2]
+    stats = client.get("/local/training/stats").json()
+    assert (stats["captured"], stats["last"]) == (2, pairs[1]["capturedAt"])
+    assert client.get("/local/settings/local-stats").json() == {"pairsOnDisk": 2}
+    training = str(TRAINING_SESSION_ID)
+    assert capture(client, training).status_code == 404
+    assert client.post(f"/local/sessions/{training}/submit").status_code == 409
+    assert client.delete(f"/local/sessions/{training}").status_code == 204
+    assert client.get("/local/training/stats").json()["captured"] == 2
+
+
+def test_media_serves_the_stored_synthetic_blob(client):
+    pair = capture(client, new_session(client)).json()
+    response = client.get(pair["nirUrl"])
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert "sandbox" in response.headers["content-security-policy"]
+    assert b"SYNTHETIC NIR" in response.content
+    assert client.get(f"/local/media/pairs/{uuid4()}/rgb").status_code == 404
+    assert client.get("/local/media/pairs/fixture-pair-1/rgb").status_code == 404
+
+
+def test_button_events_follow_the_cursor(client):
+    assert client.get("/local/capture/button-events").json() == {"events": [], "cursor": 0}
+    client.app.state.backend.press_button()
+    client.app.state.backend.press_button()
+    body = client.get("/local/capture/button-events?after=0").json()
+    assert ([e["id"] for e in body["events"]], body["cursor"]) == ([1, 2], 2)
+    assert client.get("/local/capture/button-events?after=2").json()["events"] == []
+    # A cursor from before a restart starts over instead of hiding new presses.
+    assert len(client.get("/local/capture/button-events?after=9").json()["events"]) == 2
+
+
+def test_sessions_and_pairs_persist_across_restart(tmp_path):
+    settings = Settings(kiosk_dist_dir=tmp_path / "missing", data_dir=tmp_path / "data")
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        session_id = new_session(client)
+        pair = capture(client, session_id).json()
+        rgb = client.get(pair["rgbUrl"]).content
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        session = client.delete(f"/local/sessions/{session_id}/pairs/{uuid4()}").json()
+        assert [p["id"] for p in session["pairs"]] == [pair["id"]]
+        assert client.get(pair["rgbUrl"]).content == rgb
+        assert capture(client, session_id).json()["index"] == 2
+        assert client.post(f"/local/sessions/{session_id}/submit").json()["queuedPairs"] == 2
+        with Db(client.app.state.engine) as db:
+            assert db.scalar(select(ImagePair.is_synthetic).limit(1)) is True
 
 
 def test_claim_normalizes_and_create_trims(client):
