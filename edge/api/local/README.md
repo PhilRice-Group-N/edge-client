@@ -5,9 +5,13 @@ It was accepted under an explicit owner exception: the Shared Edge and kiosk-ui 
 agreement that #4 requires was requested and not received, and is waived for v0.1.0. Any change
 needs a new contract version. The button-event transport stays provisional: #9 chooses between
 polling and SSE, and SSE would require a contract revision. The paths are
-unversioned `/local/...`; `info.version` carries `0.1.0`. All HTTP operations return
-stateless synthetic fixtures. Mutations validate and discard input. There is no persistence,
-capture, QC, inference, sync, or device-secret storage. Pair media are synthetic SVGs.
+unversioned `/local/...`; `info.version` carries `0.1.0`. Since EDGE-M1-03 #6, sessions, pairs,
+training captures, media and local stats persist in local storage (`edge/storage`) and come from
+the capture backend (`edge/hal`): `GV_EDGE_CAPTURE_BACKEND=simulated` (default) or `replay`
+(Mode A, `GV_EDGE_REPLAY_MANIFEST`). Every pair is still synthetic: v0.1.0 can only say
+`source: "synthetic"`, so replaying genuine pairs needs contract v0.2.0 and the owner's usage
+rights. Device and settings operations still return fixtures and discard input. There is no
+hardware capture, QC, inference, sync, or device-secret storage.
 
 The response body is the resolved TypeScript method value. Void methods return 204 without a
 body. `device.getRegistration` wraps its nullable value as `{device: null}`. Every operation
@@ -21,24 +25,26 @@ response except health has `X-GrainVision-Fixture: synthetic`. Errors use the ex
 | `device.register` | POST | `/local/device/register` | 201 `Device` | Echoes valid `regionId` in fixture device |
 | `device.claim` | POST | `/local/device/claim` | 200 `Device` | Normalizes UUID; nil UUID is not found |
 | `device.reset` | DELETE | `/local/device/registration` | 204 | No-op |
-| `capture.capturePair` | POST | `/local/sessions/{sessionId}/pairs` | 201 `CapturePair` | Known session only; replace `fixture-pair-1` at index 1, otherwise append at index 2 |
-| `capture.onButtonPress` | GET | `/local/capture/button-events?after=0` | 200 `ButtonEvents` | Empty polling result with caller cursor; polling/SSE choice remains with #9 |
-| `sessions.create` | POST | `/local/sessions` | 201 `Session` | Trimmed fields and local-time sanitized storage label; no stored session |
-| `sessions.deletePair` | DELETE | `/local/sessions/{sessionId}/pairs/{pairId}` | 200 `Session` | Known pair removed from canned response; unknown pair leaves it unchanged |
-| `sessions.discard` | DELETE | `/local/sessions/{sessionId}` | 204 | Idempotent no-op for valid id |
-| `submission.submit` | POST | `/local/sessions/{sessionId}/submit` | 200 `{queuedPairs:1,step:"queued"}` | Queue claim only; client emits `saving` before request and `queued` on success |
-| `training.capturePair` | POST | `/local/training/pairs` | 201 `CapturePair` | Synthetic training pair |
-| `training.stats` | GET | `/local/training/stats` | 200 `TrainingStats` | Zero counts |
+| `capture.capturePair` | POST | `/local/sessions/{sessionId}/pairs` | 201 `CapturePair` | Persisted. Unknown session 404; submitted session or capture in progress 409 `invalid`; backend failure (e.g. replay digest mismatch) 503. A known `replacePairId` is retaken in its slot, otherwise the pair is appended |
+| `capture.onButtonPress` | GET | `/local/capture/button-events?after=0` | 200 `ButtonEvents` | Presses with id > `after` from the backend (simulated presses in dev); a cursor past the end restarts at 0; polling/SSE choice remains with #9 |
+| `sessions.create` | POST | `/local/sessions` | 201 `Session` | Persisted; trimmed fields and local-time sanitized storage label |
+| `sessions.deletePair` | DELETE | `/local/sessions/{sessionId}/pairs/{pairId}` | 200 `Session` | Deletes the held pair and renumbers; unknown pair leaves the session unchanged; submitted or busy 409 |
+| `sessions.discard` | DELETE | `/local/sessions/{sessionId}` | 204 | Deletes an unsubmitted session and its pairs (blobs stay); idempotent; a submitted session is kept |
+| `submission.submit` | POST | `/local/sessions/{sessionId}/submit` | 200 `{queuedPairs,step:"queued"}` | Closes the session and releases its held outbox rows (the sync worker is #8); unknown, empty, submitted or busy 409; client emits `saving` before request and `queued` on success |
+| `training.capturePair` | POST | `/local/training/pairs` | 201 `CapturePair` | Persisted in a hidden training session and queued for sync at once; busy or backend failure 504 `capture_timeout` |
+| `training.stats` | GET | `/local/training/stats` | 200 `TrainingStats` | Stored training pair count and last capture time |
 | `settings.getTheme` | client-local | — | — | Synchronous browser `localStorage`; no HTTP endpoint |
 | `settings.setTheme` | client-local | — | — | Synchronous browser `localStorage`; no HTTP endpoint |
 | `settings.getConfig` | GET | `/local/settings/config` | 200 `EdgeConfig` | Canned configuration, `deviceSecretSet:false` |
 | `settings.saveConfig` | PATCH | `/local/settings/config` | 204 | Validates then discards input; secret is write-only |
-| `settings.localStats` | GET | `/local/settings/local-stats` | 200 `{pairsOnDisk:0}` | No local store yet |
+| `settings.localStats` | GET | `/local/settings/local-stats` | 200 `{pairsOnDisk}` | Stored pair count |
 
 Supporting routes: `GET /local/health`, `GET /local/media/pairs/{pairId}/{rgb|nir}` and
 `GET /local/openapi.json`. All error statuses and DTOs are in the snapshot. Request IDs use
 `[A-Za-z0-9_-]{1,64}`; device IDs are UUIDs; pair media URLs are root-relative.
 
-Open review items: theme's client-local transport, explicit session ID for capture (the
-TypeScript signature changes in #9), polling versus SSE in #9, and Python 3.12 on Raspberry
+Pair media serve the stored original bytes with a sandboxing CSP. Pair and session IDs are UUIDs.
+
+Open review items: theme's client-local transport, explicit session ID for capture (the HTTP
+path already carries it; the TypeScript signature changes in #9), polling versus SSE in #9, and Python 3.12 on Raspberry
 Pi OS (EDGE-M3-01/02).

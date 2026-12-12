@@ -1,22 +1,48 @@
-"""Stateless synthetic responses for the accepted local contract v0.1.0."""
+"""The accepted local contract v0.1.0.
 
+Sessions, pairs, training, media and local stats use local storage and the capture backend
+(EDGE-M1-03 #6). Device and settings operations still return synthetic fixtures.
+"""
+
+import logging
 import re
+from collections.abc import Iterator
 from datetime import datetime
+from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session as Db
 from starlette.responses import Response as StarletteResponse
 
-from edge import __version__
+from edge import __version__, sessions
 from edge.api.local import schemas as s
 from edge.api.local.errors import LocalApiError, error_docs
 from edge.api.local.errors import ServiceErrorCode as Code
 from edge.api.local.fixtures import payload
+from edge.capture import capture_pair as capture_into
+from edge.hal import CaptureBusy, CaptureFailed
+from edge.sessions import TRAINING_SESSION_ID, SessionClosed, SessionNotFound
+from edge.storage.models import CaptureSession, ImagePair
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 FIXTURE_HEADER = {"X-GrainVision-Fixture": "synthetic"}
 IDENTIFIER = r"^[A-Za-z0-9_-]{1,64}$"
-DEMO_SESSION = "fixture-session-1"
-DEMO_PAIR = "fixture-pair-1"
+# The served blob is pair data, never a page: block scripts even in an SVG opened directly.
+MEDIA_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def get_db(request: Request) -> Iterator[Db]:
+    with Db(request.app.state.engine) as db:
+        yield db
+
+
+DbDep = Annotated[Db, Depends(get_db)]
 
 
 def synthetic(operation_id: str, **changes):
@@ -25,9 +51,40 @@ def synthetic(operation_id: str, **changes):
     return value
 
 
-def known_session(session_id: str) -> None:
-    if session_id != DEMO_SESSION:
-        raise LocalApiError(404, Code.NOT_FOUND, "Session not found")
+def as_uuid(value: str | None) -> UUID | None:
+    try:
+        return UUID(value) if value else None
+    except ValueError:
+        return None
+
+
+def pair_dto(pair: ImagePair, index: int) -> s.CapturePair:
+    # shortcut: v0.1.0 can only say "synthetic"; genuine pairs need contract v0.2.0 first.
+    if not pair.is_synthetic:
+        raise RuntimeError("genuine pairs cannot be served by /local v0.1.0")
+    return s.CapturePair(
+        id=str(pair.id),
+        index=index,
+        captured_at=pair.captured_at,
+        rgb_url=f"/local/media/pairs/{pair.id}/rgb",
+        nir_url=f"/local/media/pairs/{pair.id}/nir",
+        source="synthetic",
+    )
+
+
+def session_dto(db: Db, session: CaptureSession) -> s.Session:
+    return s.Session(
+        id=str(session.id),
+        operator_name=session.operator_name,
+        name=session.name,
+        variety=session.variety,
+        storage_label=session.storage_label,
+        pairs=[pair_dto(p, i) for i, p in enumerate(sessions.pairs(db, session.id), start=1)],
+    )
+
+
+def index_of(db: Db, pair: ImagePair) -> int:
+    return 1 + [p.id for p in sessions.pairs(db, pair.session_id)].index(pair.id)
 
 
 @router.get("/health", response_model=s.Health, operation_id="local_health")
@@ -127,17 +184,28 @@ def reset(response: Response):
     ),
 )
 def capture_pair(
-    response: Response,
+    request: Request,
+    db: DbDep,
     sessionId: str = Path(pattern=IDENTIFIER),
     body: s.CaptureRequest | None = None,
 ):
-    known_session(sessionId)
-    body = body or s.CaptureRequest()
-    pair = payload("capture_capturePair")
-    if body.replace_pair_id == DEMO_PAIR:
-        pair["index"] = 1
-    response.headers.update(FIXTURE_HEADER)
-    return pair
+    session_id = as_uuid(sessionId)
+    if session_id is None:
+        raise LocalApiError(404, Code.NOT_FOUND, "Session not found")
+    replace = as_uuid(body.replace_pair_id) if body else None
+    state = request.app.state
+    try:
+        pair = capture_into(db, state.blobs, state.backend, session_id, replace_pair_id=replace)
+    except SessionNotFound:
+        raise LocalApiError(404, Code.NOT_FOUND, "Session not found") from None
+    except SessionClosed:
+        raise LocalApiError(409, Code.INVALID, "Session is already submitted") from None
+    except CaptureBusy:
+        raise LocalApiError(409, Code.INVALID, "A capture is already in progress") from None
+    except CaptureFailed:
+        logger.exception("Capture failed")
+        raise LocalApiError(503, Code.UNREACHABLE, "Capture source failed") from None
+    return pair_dto(pair, index_of(db, pair))
 
 
 @router.get(
@@ -150,9 +218,11 @@ def capture_pair(
         "Provisional polling transport; #9 chooses polling or SSE. Synthetic empty event list."
     ),
 )
-def button_events(response: Response, after: int = Query(default=0, ge=0)):
-    response.headers.update(FIXTURE_HEADER)
-    return synthetic("capture_onButtonPress", cursor=after)
+def button_events(request: Request, after: int = Query(default=0, ge=0)):
+    events, cursor = request.app.state.backend.button_events(after)
+    return s.ButtonEvents(
+        events=[s.ButtonEvent(id=i, pressed_at=at) for i, at in events], cursor=cursor
+    )
 
 
 @router.post(
@@ -163,18 +233,18 @@ def button_events(response: Response, after: int = Query(default=0, ge=0)):
     openapi_extra={"x-edge-services": "sessions.create"},
     responses=error_docs((422, Code.INVALID), (503, Code.UNREACHABLE)),
 )
-def create_session(body: s.CreateSessionRequest, response: Response):
+def create_session(body: s.CreateSessionRequest, db: DbDep):
     now = datetime.now().astimezone()
     base = re.sub(r"[^A-Za-z0-9._-]", "-", re.sub(r"\s+", "-", body.variety or "Session"))
-    label = f"{base}_{now:%Y%m%d_%H%M%S}"
-    response.headers.update(FIXTURE_HEADER)
-    return synthetic(
-        "sessions_create",
-        operatorName=body.operator_name,
+    session = CaptureSession(
         name=body.name,
+        operator_name=body.operator_name,
         variety=body.variety,
-        storageLabel=label,
+        storage_label=f"{base}_{now:%Y%m%d_%H%M%S}",
     )
+    db.add(session)
+    db.commit()
+    return session_dto(db, session)
 
 
 @router.delete(
@@ -185,16 +255,25 @@ def create_session(body: s.CreateSessionRequest, response: Response):
     responses=error_docs((404, Code.NOT_FOUND), (409, Code.INVALID), (503, Code.UNREACHABLE)),
 )
 def delete_pair(
-    response: Response,
+    request: Request,
+    db: DbDep,
     sessionId: str = Path(pattern=IDENTIFIER),
     pairId: str = Path(pattern=IDENTIFIER),
 ):
-    known_session(sessionId)
-    session = payload("sessions_deletePair")
-    if pairId == DEMO_PAIR:
-        session["pairs"] = []
-    response.headers.update(FIXTURE_HEADER)
-    return session
+    session_id, pair_id = as_uuid(sessionId), as_uuid(pairId)
+    try:
+        with request.app.state.backend.locked():
+            if session_id is None:
+                raise SessionNotFound
+            if pair_id is None:  # a well-formed id no pair can have: the session is unchanged
+                session = sessions.get_open(db, session_id)
+            else:
+                session = sessions.delete_pair(db, session_id, pair_id)
+            return session_dto(db, session)
+    except SessionNotFound:
+        raise LocalApiError(404, Code.NOT_FOUND, "Session not found") from None
+    except (SessionClosed, CaptureBusy):
+        raise LocalApiError(409, Code.INVALID, "Session cannot change now") from None
 
 
 @router.delete(
@@ -204,8 +283,11 @@ def delete_pair(
     openapi_extra={"x-edge-services": "sessions.discard"},
     responses=error_docs((422, Code.INVALID)),
 )
-def discard(response: Response, sessionId: str = Path(pattern=IDENTIFIER)):
-    response.headers.update(FIXTURE_HEADER)
+def discard(request: Request, db: DbDep, sessionId: str = Path(pattern=IDENTIFIER)):
+    session_id = as_uuid(sessionId)
+    if session_id is not None:
+        with request.app.state.backend.locked(wait=True):  # captures are short: wait, not 409
+            sessions.discard(db, session_id)
 
 
 @router.post(
@@ -219,11 +301,16 @@ def discard(response: Response, sessionId: str = Path(pattern=IDENTIFIER)):
         "The client emits saving before the request and queued on success."
     ),
 )
-def submit(response: Response, sessionId: str = Path(pattern=IDENTIFIER)):
-    if sessionId != DEMO_SESSION:
-        raise LocalApiError(409, Code.INVALID, "Session cannot be submitted")
-    response.headers.update(FIXTURE_HEADER)
-    return payload("submission_submit")
+def submit(request: Request, db: DbDep, sessionId: str = Path(pattern=IDENTIFIER)):
+    session_id = as_uuid(sessionId)
+    try:
+        with request.app.state.backend.locked():
+            if session_id is None:
+                raise SessionNotFound
+            queued = sessions.submit(db, session_id)
+    except (SessionNotFound, SessionClosed, CaptureBusy):
+        raise LocalApiError(409, Code.INVALID, "Session cannot be submitted") from None
+    return s.SubmitResult(queued_pairs=queued, step="queued")
 
 
 @router.post(
@@ -234,9 +321,15 @@ def submit(response: Response, sessionId: str = Path(pattern=IDENTIFIER)):
     openapi_extra={"x-edge-services": "training.capturePair"},
     responses=error_docs((504, Code.CAPTURE_TIMEOUT), (422, Code.CAPTURE_QC_FAILED)),
 )
-def training_capture(response: Response):
-    response.headers.update(FIXTURE_HEADER)
-    return payload("training_capturePair")
+def training_capture(request: Request, db: DbDep):
+    state = request.app.state
+    try:
+        pair = capture_into(db, state.blobs, state.backend, TRAINING_SESSION_ID, training=True)
+    except (CaptureBusy, CaptureFailed):
+        # v0.1.0 documents only capture_timeout here; the kiosk already retries on it.
+        logger.warning("Training capture did not complete", exc_info=True)
+        raise LocalApiError(504, Code.CAPTURE_TIMEOUT, "Capture did not complete") from None
+    return pair_dto(pair, index_of(db, pair))
 
 
 @router.get(
@@ -245,9 +338,13 @@ def training_capture(response: Response):
     operation_id="training_stats",
     openapi_extra={"x-edge-services": "training.stats"},
 )
-def training_stats(response: Response):
-    response.headers.update(FIXTURE_HEADER)
-    return payload("training_stats")
+def training_stats(db: DbDep):
+    captured, last = db.execute(
+        select(func.count(), func.max(ImagePair.captured_at)).where(
+            ImagePair.session_id == TRAINING_SESSION_ID
+        )
+    ).one()
+    return s.TrainingStats(captured=captured, saved_for_export=captured, last=last)
 
 
 @router.get(
@@ -283,9 +380,8 @@ def save_config(body: s.SaveConfigRequest, response: Response):
     operation_id="settings_localStats",
     openapi_extra={"x-edge-services": "settings.localStats"},
 )
-def local_stats(response: Response):
-    response.headers.update(FIXTURE_HEADER)
-    return payload("settings_localStats")
+def local_stats(db: DbDep):
+    return s.LocalStats(pairs_on_disk=db.scalar(select(func.count()).select_from(ImagePair)))
 
 
 @router.get(
@@ -293,13 +389,29 @@ def local_stats(response: Response):
     operation_id="local_media",
     responses=error_docs((404, Code.NOT_FOUND)),
 )
-def media(pairId: str = Path(pattern=IDENTIFIER), channel: str = Path(pattern=r"^(rgb|nir)$")):
-    if pairId not in {"fixture-pair-1", "fixture-pair-2", "fixture-training-pair-1"}:
+def media(
+    request: Request,
+    db: DbDep,
+    pairId: str = Path(pattern=IDENTIFIER),
+    channel: str = Path(pattern=r"^(rgb|nir)$"),
+):
+    pair_id = as_uuid(pairId)
+    pair = db.get(ImagePair, pair_id) if pair_id else None
+    if pair is None:
         raise LocalApiError(404, Code.NOT_FOUND, "Media not found")
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160">'
-        '<rect width="320" height="160" fill="#ddd"/>'
-        '<text x="20" y="70">SYNTHETIC FIXTURE</text>'
-        f'<text x="20" y="100">{channel.upper()}</text></svg>'
-    )
-    return StarletteResponse(svg, media_type="image/svg+xml", headers=FIXTURE_HEADER)
+    digest = pair.rgb_sha256 if channel == "rgb" else pair.nir_sha256
+    try:
+        data = request.app.state.blobs.path(digest).read_bytes()
+    except FileNotFoundError:
+        raise LocalApiError(404, Code.NOT_FOUND, "Media not found") from None
+    return StarletteResponse(data, media_type=media_type(data), headers=MEDIA_HEADERS)
+
+
+def media_type(data: bytes) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.lstrip().startswith((b"<svg", b"<?xml")):
+        return "image/svg+xml"
+    return "application/octet-stream"

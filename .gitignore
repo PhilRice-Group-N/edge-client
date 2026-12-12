@@ -31,3 +31,6 @@ build/
 .vscode/
 .idea/
 .DS_Store
+
+# Edge service local data (GV_EDGE_DATA_DIR default)
+/data/

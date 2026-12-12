@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     lan_enabled: bool = False
     kiosk_dist_dir: Path = Path(__file__).resolve().parents[2] / "kiosk-ui" / "dist"
     allowed_hosts: list[str] = ["127.0.0.1", "localhost", "[::1]"]
+    data_dir: Path = Path(__file__).resolve().parents[2] / "data"
+    capture_backend: Literal["simulated", "replay"] = "simulated"
+    replay_manifest: Path | None = None
 
     @field_validator("host")
     @classmethod
@@ -32,6 +35,12 @@ class Settings(BaseSettings):
         except ValueError:
             pass
         raise ValueError("GV_EDGE_HOST must be a loopback address while LAN is disabled")
+
+    @model_validator(mode="after")
+    def replay_needs_manifest(self) -> "Settings":
+        if self.capture_backend == "replay" and self.replay_manifest is None:
+            raise ValueError("GV_EDGE_CAPTURE_BACKEND=replay needs GV_EDGE_REPLAY_MANIFEST")
+        return self
 
     @model_validator(mode="after")
     def lan_is_not_available(self) -> "Settings":
