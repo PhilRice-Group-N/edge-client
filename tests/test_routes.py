@@ -237,3 +237,29 @@ def test_claim_rejects_noncanonical_uuid(client, device_id):
     response = client.post("/local/device/claim", json={"deviceId": device_id})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid"
+
+
+def test_replay_backend_over_http(tmp_path):
+    import json
+
+    from edge.hal.replay import write_synthetic_manifest
+
+    manifest = write_synthetic_manifest(tmp_path / "set", count=2)
+    settings = Settings(
+        kiosk_dist_dir=tmp_path / "missing",
+        data_dir=tmp_path / "data",
+        capture_backend="replay",
+        replay_manifest=manifest,
+    )
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        session_id = new_session(client)
+        response = capture(client, session_id)
+        assert response.status_code == 201
+        media = client.get(response.json()["rgbUrl"])
+        assert media.status_code == 200
+        assert b"SYNTHETIC RGB" in media.content
+        nir = tmp_path / "set" / json.loads(manifest.read_text())["pairs"][1]["nir"]
+        nir.write_bytes(nir.read_bytes() + b" tampered")
+        failed = capture(client, session_id)
+        assert (failed.status_code, failed.json()["error"]["code"]) == (503, "unreachable")
+        assert len(client.delete(f"/local/sessions/{session_id}/pairs/x").json()["pairs"]) == 1

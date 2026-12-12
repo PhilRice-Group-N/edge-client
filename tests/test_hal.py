@@ -172,7 +172,7 @@ def test_discard_waiting_on_a_capture_cannot_break_its_result(storage):
     def run_capture():
         with Db(engine) as db:
             try:
-                result.append(capture_pair(db, blobs, backend, session_id)[1])
+                result.append(capture_pair(db, blobs, backend, session_id))
             except Exception as exc:  # surfaced by the assert below
                 errors.append(exc)
 
@@ -188,7 +188,10 @@ def test_discard_waiting_on_a_capture_cannot_break_its_result(storage):
     backend.release.set()
     capturing.join(5)
     discarding.join(5)
-    assert (errors, result) == ([], [1])
+    assert errors == []
+    pair, index = result[0]
+    assert (index, pair.is_synthetic) == (1, True)
+    assert pair.id and pair.captured_at
     with Db(engine) as db:
         assert db.scalar(select(func.count()).select_from(ImagePair)) == 0  # discard ran after
 
@@ -208,3 +211,23 @@ def test_training_capture_never_replaces_a_pair(storage):
         )
         assert index == 2
         assert db.get(ImagePair, first.id) is not None
+
+
+def test_grab_needs_the_lock_held_by_the_calling_thread():
+    backend = SimulatedBackend()
+    with pytest.raises(RuntimeError):
+        backend.grab()
+    errors = []
+
+    def other_thread():
+        try:
+            backend.grab()
+        except RuntimeError as exc:
+            errors.append(exc)
+
+    with backend.locked():
+        thread = threading.Thread(target=other_thread)
+        thread.start()
+        thread.join(5)
+        assert backend.grab().is_synthetic  # the owner may grab
+    assert len(errors) == 1
