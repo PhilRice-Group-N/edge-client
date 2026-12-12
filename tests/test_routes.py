@@ -194,6 +194,25 @@ def test_button_events_follow_the_cursor(client):
     assert len(client.get("/local/capture/button-events?after=9").json()["events"]) == 2
 
 
+def test_button_events_keep_a_bounded_history_with_stable_ids(client):
+    from edge.hal import PRESS_HISTORY
+
+    for _ in range(PRESS_HISTORY + 5):
+        client.app.state.backend.press_button()
+    body = client.get("/local/capture/button-events?after=0").json()
+    ids = [e["id"] for e in body["events"]]
+    assert (len(ids), ids[0], ids[-1], body["cursor"]) == (
+        PRESS_HISTORY,
+        6,
+        PRESS_HISTORY + 5,
+        PRESS_HISTORY + 5,
+    )
+    after = PRESS_HISTORY + 3
+    assert [
+        e["id"] for e in client.get(f"/local/capture/button-events?after={after}").json()["events"]
+    ] == [PRESS_HISTORY + 4, PRESS_HISTORY + 5]
+
+
 def test_sessions_and_pairs_persist_across_restart(tmp_path):
     settings = Settings(kiosk_dist_dir=tmp_path / "missing", data_dir=tmp_path / "data")
     with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:

@@ -6,6 +6,7 @@ dataset replay and the synthetic simulator.
 
 import threading
 from abc import ABC, abstractmethod
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -36,11 +37,16 @@ class CaptureFailed(Exception):
     """The backend produced no valid pair. Nothing was stored."""
 
 
+# The kiosk polls every 300 ms (#9) and only needs presses since its cursor.
+PRESS_HISTORY = 100
+
+
 class CaptureBackend(ABC):
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._owner: int | None = None  # thread id holding the lock, for grab()
-        self._presses: list[datetime] = []
+        self._presses: deque[tuple[int, datetime]] = deque(maxlen=PRESS_HISTORY)
+        self._press_count = 0  # ids keep counting after old presses drop off
         self._presses_lock = threading.Lock()
 
     @contextmanager
@@ -73,14 +79,13 @@ class CaptureBackend(ABC):
     def press_button(self) -> None:
         """Record a physical button press (the GPIO callback, or a simulated press)."""
         with self._presses_lock:
-            # shortcut: presses are kept in memory for the process lifetime; bound the list if
-            # the transport chosen in #9 keeps polling cursors.
-            self._presses.append(datetime.now(UTC))
+            self._press_count += 1
+            self._presses.append((self._press_count, datetime.now(UTC)))
 
     def button_events(self, after: int) -> tuple[list[tuple[int, datetime]], int]:
-        """Presses with id > ``after`` (ids start at 1) and the new cursor."""
+        """Kept presses with id > ``after`` (ids start at 1) and the new cursor."""
         with self._presses_lock:
-            presses = list(self._presses)
-        if after > len(presses):  # the cursor predates a restart: replay from the start
+            presses, count = list(self._presses), self._press_count
+        if after > count:  # the cursor predates a restart: replay from the start
             after = 0
-        return list(enumerate(presses[after:], start=after + 1)), len(presses)
+        return [(i, at) for i, at in presses if i > after], count
