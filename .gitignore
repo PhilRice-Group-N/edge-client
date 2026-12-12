@@ -34,3 +34,6 @@ build/
 
 # Edge service local data (GV_EDGE_DATA_DIR default)
 /data/
+
+# Pinned grainvision_core wheel (gh release download, see README)
+/vendor/
