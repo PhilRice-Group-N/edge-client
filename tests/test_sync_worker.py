@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from edge.storage.models import SyncOutbox
@@ -254,7 +255,7 @@ def test_a_missing_local_blob_fails_visibly_without_uploading(storage, server, w
 
     row = outbox_row(engine, key)
     assert row.status == "failed"
-    assert "unreadable" in row.last_error
+    assert row.last_error.endswith("is missing")
     assert server.requests("sync") == []
 
 
@@ -308,3 +309,76 @@ def test_background_thread_syncs_after_a_wake_and_stops_cleanly(storage, server,
         worker.stop()
         worker.client.close()
     assert len(server.receipts()) == 1
+
+
+def test_backoff_does_not_overflow_after_very_many_attempts():
+    backoff = Backoff(base_seconds=2.0, cap_seconds=300.0)  # floats, as settings supply
+    rng = random.Random(0)
+    for attempt in (1024, 1025, 10**6):
+        assert 150 <= backoff.delay(attempt, rng) <= 300
+
+
+def test_an_entry_far_past_a_thousand_attempts_still_advances(storage, server, worker, clock):
+    engine, blobs = storage
+    key = queue_pair(engine, blobs)
+    with Session(engine) as db:
+        db.execute(update(SyncOutbox).values(retry_count=1100))
+        db.commit()
+    worker.run_once()
+    row = outbox_row(engine, key)
+    assert (row.status, row.retry_count) == ("acknowledged", 1101)
+
+
+def test_a_briefly_unreadable_blob_is_retried_not_failed(storage, server, worker, clock):
+    engine, blobs = storage
+    key = queue_pair(engine, blobs)
+    real = type(blobs.path("a" * 64)).read_bytes
+    calls = []
+
+    def locked_once(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise PermissionError("locked by a scanner")
+        return real(path)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(type(blobs.path("a" * 64)), "read_bytes", locked_once)
+        worker.run_once()
+        row = outbox_row(engine, key)
+        assert row.status == "pending"
+        assert "unreadable" in row.last_error
+        assert server.requests() == []
+
+        clock.advance()
+        worker.run_once()
+    assert outbox_row(engine, key).status == "acknowledged"
+
+
+def test_an_idle_database_error_does_not_kill_the_thread(storage, server):
+    engine, blobs = storage
+    worker = make_worker(storage, server.transport(), lambda: datetime.now(UTC))
+    worker.backoff = Backoff(0.01, 0.01)
+    real_idle_wait = worker._idle_wait
+    failures = []
+
+    def flaky_idle_wait():
+        if not failures:
+            failures.append(1)
+            raise OperationalError("SELECT", {}, Exception("database is locked"))
+        return real_idle_wait()
+
+    worker._idle_wait = flaky_idle_wait
+    worker.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not failures:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        key = queue_pair(engine, blobs)
+        worker.wake()
+        while outbox_row(engine, key).status != "acknowledged":
+            assert time.monotonic() < deadline, "the worker thread died"
+            time.sleep(0.02)
+    finally:
+        worker.stop()
+        worker.client.close()

@@ -47,12 +47,13 @@ A writer in another process is picked up at the worker's next idle poll (30 s).
 - **No startup recovery step.** If the server committed but the edge died or timed out before
   recording it, the next attempt resends the same request and the server answers
   `acknowledged_replay`.
-- **Halting states.** A `409` sets `quarantined_conflict`, and a `400`/`422` or an unreadable
+- **Halting states.** A `409` sets `quarantined_conflict`, and a `400`/`422` or a missing
   or corrupt local blob sets `failed`. Both stop retries and keep the server's body in
   `server_response` for operator review. Releasing them is an operator action that does not
   exist yet.
 - **Transient by default.** Timeouts, network errors, `5xx`, `401`/`403` (credentials are
-  EDGE-M2-01) and unverified `200`s keep the row `pending` with `last_error`.
+  EDGE-M2-01), unverified `200`s and a local blob that cannot be read right now (e.g. locked
+  by a scanner) keep the row `pending` with `last_error`.
 - **Backoff.** Exponential with equal jitter: attempt *n* waits between *c*/2 and *c*, where
   *c* = min(cap, base·2ⁿ⁻¹).
 - **One worker per data directory.** Nothing claims rows across processes.
@@ -82,7 +83,7 @@ consumed one per request: `asset_drop`, `sync_drop_before_commit`,
 
 ## Fault-injection results (QA-API-05)
 
-Recorded 2026-12-12 on Windows 11 with Python 3.12: `pytest tests/test_sync_*.py` gave 67
+Recorded 2026-12-12 on Windows 11 with Python 3.12: `pytest tests/test_sync_*.py` gave 71
 passed, and 3 repeat runs were all green. A process kill keeps the OS page cache, so **this does
 not prove power-loss safety**; that stays with the hardware procedure in
 `edge/storage/README.md`.

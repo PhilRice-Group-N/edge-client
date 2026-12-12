@@ -33,7 +33,7 @@ def later():
 
 @pytest.fixture
 def server(tmp_path):
-    server = FakeSyncServer(tmp_path / "server.sqlite3", slow_seconds=1.5)
+    server = FakeSyncServer(tmp_path / "server.sqlite3", slow_seconds=6)
     yield server
     server.close()
 
@@ -85,7 +85,8 @@ def test_real_socket_timeout_after_server_commit_resolves_by_replay(tmp_path, se
         key = queue_pair(engine, blobs)
         server.inject("sync_slow_after_commit")
         with serve(server) as url:
-            client = SyncClient(url, device_id=DEVICE_ID, device_token=DEFAULT_TOKEN, timeout=0.5)
+            # 2 s leaves room for normal requests on a loaded machine; the stall is 6 s.
+            client = SyncClient(url, device_id=DEVICE_ID, device_token=DEFAULT_TOKEN, timeout=2)
             clock = [datetime.now(UTC)]
             worker = OutboxWorker(
                 engine,

@@ -49,7 +49,9 @@ class Backoff:
     cap_seconds: float = 300.0
 
     def delay(self, attempt: int, rng: random.Random) -> float:
-        ceiling = min(self.cap_seconds, self.base_seconds * 2 ** max(attempt - 1, 0))
+        # Clamp the exponent: 2**1024 overflows a float, and any cap is reached long before 2**64.
+        exponent = min(max(attempt - 1, 0), 64)
+        ceiling = min(self.cap_seconds, self.base_seconds * 2.0**exponent)
         return ceiling / 2 + rng.uniform(0, ceiling / 2)
 
 
@@ -112,11 +114,12 @@ class OutboxWorker:
             try:
                 if self.run_once():
                     continue
-            except Exception:  # keep the worker alive; the row stays pending
+                wait = self._idle_wait()
+            except Exception:  # keep the worker alive (e.g. "database is locked"); rows stay put
                 logger.exception("sync outbox step failed")
                 self._stop.wait(self.backoff.base_seconds)
                 continue
-            self._wake.wait(self._idle_wait())
+            self._wake.wait(wait)
             self._wake.clear()
 
     def _idle_wait(self) -> float:
@@ -176,8 +179,10 @@ class OutboxWorker:
         for digest in claim.assets:
             try:
                 data = self.blobs.path(digest).read_bytes()
-            except OSError as exc:
-                return Result(Outcome.REJECTED, f"local blob {digest} unreadable: {exc}", False)
+            except FileNotFoundError:
+                return Result(Outcome.REJECTED, f"local blob {digest} is missing", False)
+            except OSError as exc:  # e.g. a scanner briefly locking the file: retry later
+                return Result(Outcome.TRANSIENT, f"local blob {digest} unreadable: {exc}", False)
             if hashlib.sha256(data).hexdigest() != digest:
                 return Result(Outcome.REJECTED, f"local blob {digest} fails its digest", False)
             result = self.client.upload_asset(digest, data)
