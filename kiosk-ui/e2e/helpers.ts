@@ -29,6 +29,13 @@ export async function seed(page: Page, opts: { registered?: boolean; theme?: 'da
   )
 }
 
+/**
+ * Resolves on the next button-events poll answer in HTTP mode (at once with the mocks). Start it before
+ * opening a capture screen and await it before pressing: until the first (baseline) poll answers, a press
+ * counts as from before the screen opened and is ignored.
+ */
+export const nextButtonPoll = (page: Page) => (HTTP ? page.waitForResponse((r) => r.url().includes('/local/capture/button-events')).then(() => undefined) : Promise.resolve())
+
 /** Presses the capture button: the `b` key in mock builds, the backend's simulated press in HTTP mode. */
 export async function pressButton(page: Page) {
   if (HTTP) expect((await page.request.post('/__e2e/press')).ok()).toBe(true)

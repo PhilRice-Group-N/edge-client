@@ -2,6 +2,7 @@ import type { CapturePair, Device, EdgeConfig, EdgeServices, Region, Session, Sy
 import { getTheme, setTheme } from '../theme'
 import { request, seg } from './client'
 
+type ButtonEvents = { events: unknown[]; cursor: number }
 type TrainingStats = Awaited<ReturnType<EdgeServices['training']['stats']>>
 
 /**
@@ -12,12 +13,16 @@ type TrainingStats = Awaited<ReturnType<EdgeServices['training']['stats']>>
  */
 export function pollButton(intervalMs = 300): EdgeServices['capture']['onButtonPress'] {
   const listeners = new Set<() => void>()
-  let running = false
-  let cursor: number | null = null
-  const loop = async () => {
-    while (listeners.size) {
+  // Bumped when the last listener leaves: the old loop and any poll still in flight stop at once,
+  // and the next subscriber starts a new loop with a fresh baseline, so a press made while no
+  // capture screen was open never captures.
+  let run = 0
+  const loop = async (id: number) => {
+    let cursor: number | null = null
+    while (id === run) {
       try {
-        const r = await request<{ events: unknown[]; cursor: number }>('GET', `/local/capture/button-events?after=${cursor ?? 0}`)
+        const r: ButtonEvents = await request<ButtonEvents>('GET', `/local/capture/button-events?after=${cursor ?? 0}`)
+        if (id !== run) return
         // Several presses inside one interval are one capture request; the store ignores presses while busy anyway.
         if (cursor !== null && r.events.length) listeners.forEach((l) => l())
         cursor = r.cursor
@@ -26,16 +31,14 @@ export function pollButton(intervalMs = 300): EdgeServices['capture']['onButtonP
       }
       await new Promise((r) => setTimeout(r, intervalMs))
     }
-    running = false
-    cursor = null
   }
   return (cb) => {
+    const first = listeners.size === 0
     listeners.add(cb)
-    if (!running) {
-      running = true
-      void loop()
+    if (first) void loop(run)
+    return () => {
+      if (listeners.delete(cb) && listeners.size === 0) run += 1
     }
-    return () => void listeners.delete(cb)
   }
 }
 

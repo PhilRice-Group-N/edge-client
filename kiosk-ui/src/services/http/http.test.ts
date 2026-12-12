@@ -99,7 +99,51 @@ describe('button polling', () => {
     off()
     const calls = fetchMock.mock.calls.length
     await vi.advanceTimersByTimeAsync(500)
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(calls + 1)
+    expect(fetchMock.mock.calls.length).toBe(calls)
     expect(onPress).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts a fresh baseline when a screen resubscribes inside one interval', async () => {
+    vi.useFakeTimers()
+    let presses = 2 // a fake press list, answered by cursor like the edge route
+    fetchMock.mockImplementation(async (url) => {
+      const after = Number(new URL(String(url), 'http://kiosk').searchParams.get('after'))
+      const from = after > presses ? 0 : after
+      return json(200, { events: Array.from({ length: presses - from }, (_, i) => ({ id: from + i + 1 })), cursor: presses })
+    })
+    const onButtonPress = pollButton(300)
+    const first = vi.fn()
+    const offFirst = onButtonPress(first)
+    await vi.advanceTimersByTimeAsync(10) // baseline poll: cursor 2
+    offFirst()
+    presses = 3 // pressed while no capture screen listens
+    const second = vi.fn()
+    onButtonPress(second) // well inside the old loop's 300 ms sleep
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(first).not.toHaveBeenCalled()
+    expect(second).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls.map((c) => c[0]).filter((u) => u === '/local/capture/button-events?after=0')).toHaveLength(2)
+    presses = 4
+    await vi.advanceTimersByTimeAsync(300)
+    expect(second).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a poll that was in flight when the last listener left', async () => {
+    vi.useFakeTimers()
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockResolvedValueOnce(json(200, { events: [], cursor: 2 }))
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (release = r)))
+    fetchMock.mockResolvedValue(json(200, { events: [{ id: 3 }], cursor: 3 }))
+    const onButtonPress = pollButton(100)
+    const first = vi.fn()
+    const off = onButtonPress(first)
+    await vi.advanceTimersByTimeAsync(150) // baseline done, second poll pending
+    off()
+    const second = vi.fn()
+    onButtonPress(second) // new baseline poll answers cursor 3
+    release(json(200, { events: [{ id: 3 }], cursor: 3 })) // the old loop's late answer
+    await vi.advanceTimersByTimeAsync(50)
+    expect(first).not.toHaveBeenCalled()
+    expect(second).not.toHaveBeenCalled()
   })
 })
