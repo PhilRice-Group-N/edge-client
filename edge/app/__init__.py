@@ -63,16 +63,21 @@ def open_backend(settings: Settings):
     if settings.capture_backend == "replay":
         return DatasetReplayBackend(settings.replay_manifest)
     if settings.capture_backend == "legacy_pi":
-        from edge.hal.legacy_pi import RelayLevels, open_legacy_pi  # Pi-only imports
+        from edge.hal.legacy_pi import Exposure, RelayLevels, open_legacy_pi  # Pi-only
 
         levels = None
         if settings.legacy_pi_illumination_armed:
             levels = RelayLevels(
-                nir=settings.legacy_pi_relay_nir_level,
                 white=settings.legacy_pi_relay_white_level,
-                off=settings.legacy_pi_relay_off_level,
+                nir=settings.legacy_pi_relay_nir_level,
+                power_pin=settings.legacy_pi_power_pin,
+                power_on=settings.legacy_pi_power_on_level,
             )
-        return open_legacy_pi(settings.legacy_pi_camera, levels)
+        exposures = {
+            "white": Exposure(settings.legacy_pi_white_exposure_us, settings.legacy_pi_white_gain),
+            "nir": Exposure(settings.legacy_pi_nir_exposure_us, settings.legacy_pi_nir_gain),
+        }
+        return open_legacy_pi(settings.legacy_pi_camera, levels, exposures)
     return SimulatedBackend()
 
 

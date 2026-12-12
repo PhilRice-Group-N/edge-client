@@ -34,13 +34,20 @@ class Settings(BaseSettings):
     data_dir: Path = Path(__file__).resolve().parents[2] / "data"
     capture_backend: Literal["simulated", "replay", "legacy_pi"] = "simulated"
     replay_manifest: Path | None = None
-    # Mode B legacy Pi (EDGE-M3-02 #15). The GPIO 17 relay stays untouched until the owner has
-    # inspected the wiring, verified which level lights white and NIR, and has a safe-off level.
+    # Mode B legacy Pi (EDGE-M3-02 #15). GPIO 17 only selects white or NIR: both of its levels
+    # light a lamp, so OFF is a third state that needs a separate, physically verified lamp
+    # power line. Nothing is driven until the owner has verified all three states and arms it.
     legacy_pi_camera: Literal["picamera2", "rpicam-still"] = "picamera2"
     legacy_pi_illumination_armed: bool = False
-    legacy_pi_relay_nir_level: int | None = Field(default=None, ge=0, le=1)
     legacy_pi_relay_white_level: int | None = Field(default=None, ge=0, le=1)
-    legacy_pi_relay_off_level: int | None = Field(default=None, ge=0, le=1)
+    legacy_pi_relay_nir_level: int | None = Field(default=None, ge=0, le=1)
+    legacy_pi_power_pin: int | None = Field(default=None, ge=0, le=27)
+    legacy_pi_power_on_level: int | None = Field(default=None, ge=0, le=1)
+    # Fixed manual exposure per channel: auto exposure and auto gain stay off.
+    legacy_pi_white_exposure_us: int = Field(default=20_000, gt=0)
+    legacy_pi_white_gain: float = Field(default=2.0, ge=1.0)
+    legacy_pi_nir_exposure_us: int = Field(default=40_000, gt=0)
+    legacy_pi_nir_gain: float = Field(default=2.0, ge=1.0)
 
     # Outbox sync (EDGE-M1-05 #8). Unset: captures stay queued locally and no worker runs.
     # The device credential is not a setting: it lives in the data dir (edge/identity, #12).
@@ -87,19 +94,18 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def armed_relay_needs_verified_levels(self) -> "Settings":
+    def armed_relay_needs_verified_off_state(self) -> "Settings":
         if not self.legacy_pi_illumination_armed:
             return self
-        levels = (
-            self.legacy_pi_relay_nir_level,
-            self.legacy_pi_relay_white_level,
-            self.legacy_pi_relay_off_level,
-        )
-        if None in levels or levels[0] == levels[1]:
+        white, nir = self.legacy_pi_relay_white_level, self.legacy_pi_relay_nir_level
+        pin, on = self.legacy_pi_power_pin, self.legacy_pi_power_on_level
+        if None in (white, nir, pin, on) or white == nir:
             raise ValueError(
-                "GV_EDGE_LEGACY_PI_ILLUMINATION_ARMED needs distinct verified NIR and white "
-                "relay levels and a verified off level"
+                "GV_EDGE_LEGACY_PI_ILLUMINATION_ARMED needs distinct verified white and NIR "
+                "selector levels and a verified lamp power line (pin and on level) for OFF"
             )
+        if pin in (17, 27):
+            raise ValueError("the lamp power line must not be the selector (17) or button (27)")
         return self
 
     @model_validator(mode="after")
