@@ -35,6 +35,7 @@ class Result:
     reached_server: bool  # False when the network failed before any HTTP response
     status_code: int | None = None
     body: str | None = None  # the server's 409/422 body, truncated, for operator review
+    transport_failed: bool = False  # timeout or network error: the server may be unreachable
 
 
 def sync_body(payload: str, payload_sha256: str) -> bytes:
@@ -86,6 +87,9 @@ class SyncClient:
             return response
         if response.status_code in (200, 201, 204):
             return Result(Outcome.ACK, f"asset {sha256} stored", True, response.status_code)
+        if response.status_code == 409:  # assets are idempotent by digest: a 409 is invalid
+            body = response.text[:MAX_SAVED_BODY]
+            return Result(Outcome.REJECTED, f"asset {sha256}: HTTP 409 rejected", True, 409, body)
         return _failure(response, f"asset {sha256}")
 
     def post_sync(self, *, idempotency_key: str, payload: str, payload_sha256: str) -> Result:
@@ -109,9 +113,11 @@ class SyncClient:
             return self._http.request(method, path, **kwargs)
         except httpx.TimeoutException as exc:
             # The server may have committed before the timeout; the retry's replay settles it.
-            return Result(Outcome.TRANSIENT, f"timeout: {type(exc).__name__}", False)
+            detail = f"timeout: {type(exc).__name__}"
+            return Result(Outcome.TRANSIENT, detail, False, transport_failed=True)
         except httpx.TransportError as exc:
-            return Result(Outcome.TRANSIENT, f"network: {type(exc).__name__}", False)
+            detail = f"network: {type(exc).__name__}"
+            return Result(Outcome.TRANSIENT, detail, False, transport_failed=True)
 
 
 def _failure(response: httpx.Response, what: str) -> Result:

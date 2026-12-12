@@ -38,7 +38,9 @@ A writer in another process is picked up at the worker's next idle poll (30 s).
 
 - **Attempt first, then I/O.** Each step commits `retry_count + 1`, `last_attempt_at` and the
   next backoff before any network I/O. A kill mid-request leaves the entry `pending` and
-  already backed off, so a crash loop cannot hammer the server.
+  already backed off, so a crash loop cannot hammer the server. After a transient failure the
+  backoff is set again from when the attempt ended, so a slow timeout never leads to an
+  immediate retry.
 - **Same bytes on every retry.** The body is derived only from the stored row, so the key and
   digest never change.
 - **Acknowledged only on proof.** A row becomes `acknowledged` only on a `200` that echoes its
@@ -83,7 +85,7 @@ consumed one per request: `asset_drop`, `sync_drop_before_commit`,
 
 ## Fault-injection results (QA-API-05)
 
-Recorded 2026-12-12 on Windows 11 with Python 3.12: `pytest tests/test_sync_*.py` gave 71
+Recorded 2026-12-12 on Windows 11 with Python 3.12: `pytest tests/test_sync_*.py` gave 75
 passed, and 3 repeat runs were all green. A process kill keeps the OS page cache, so **this does
 not prove power-loss safety**; that stays with the hardware procedure in
 `edge/storage/README.md`.

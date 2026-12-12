@@ -62,6 +62,7 @@ class _Claim:
     payload: str
     payload_sha256: str
     assets: tuple[str, str]
+    attempt: int  # retry_count after this claim
 
 
 class OutboxWorker:
@@ -170,6 +171,7 @@ class OutboxWorker:
                 row.payload,
                 row.payload_sha256,
                 (pair.rgb_sha256, pair.nir_sha256),
+                row.retry_count,
             )
             db.commit()  # the attempt is durable before any byte leaves the device
         logger.info("sync attempt for %s", claim.idempotency_key)
@@ -187,8 +189,6 @@ class OutboxWorker:
                 return Result(Outcome.REJECTED, f"local blob {digest} fails its digest", False)
             result = self.client.upload_asset(digest, data)
             if result.outcome is not Outcome.ACK:
-                if result.outcome is Outcome.CONFLICT:  # assets are idempotent: 409 is invalid
-                    return Result(Outcome.REJECTED, result.detail, True, 409, result.body)
                 return result
         return self.client.post_sync(
             idempotency_key=claim.idempotency_key,
@@ -200,10 +200,15 @@ class OutboxWorker:
         now = self.clock()
         if result.reached_server:
             self.connection = "online"
-        elif result.detail.startswith(("network", "timeout")):
+        elif result.transport_failed:
             self.connection = "offline"
         values: dict = {"last_error": None if result.outcome is Outcome.ACK else result.detail}
-        if result.outcome is Outcome.ACK:
+        if result.outcome is Outcome.TRANSIENT:
+            # The claim's backoff started before the I/O; a 30 s timeout can outlast it. Count the
+            # wait from now so a retry is never immediate and keeps its jitter.
+            delay = self.backoff.delay(claim.attempt, self.rng)
+            values["next_attempt_at"] = now + timedelta(seconds=delay)
+        elif result.outcome is Outcome.ACK:
             values |= {"status": "acknowledged", "acknowledged_at": now}
         elif result.outcome is Outcome.CONFLICT:
             values |= {"status": "quarantined_conflict", "server_response": result.body}

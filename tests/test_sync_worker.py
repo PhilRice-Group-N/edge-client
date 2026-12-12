@@ -382,3 +382,35 @@ def test_an_idle_database_error_does_not_kill_the_thread(storage, server):
     finally:
         worker.stop()
         worker.client.close()
+
+
+def test_a_slow_timeout_backs_off_from_when_the_attempt_ended(storage, server, clock):
+    engine, blobs = storage
+    key = queue_pair(engine, blobs)
+
+    def slow_then_timeout(request):
+        clock.advance(30)  # a 30 s read timeout outlasts the 1-2 s first backoff
+        raise httpx.ReadTimeout("injected", request=request)
+
+    worker = make_worker(storage, httpx.MockTransport(slow_then_timeout), clock)
+    try:
+        worker.run_once()
+        row = outbox_row(engine, key)
+        assert row.status == "pending"
+        assert row.next_attempt_at > clock.now  # backed off from completion, with jitter
+        assert worker.run_once() is False  # no immediate retry
+    finally:
+        worker.client.close()
+
+
+def test_a_local_read_error_does_not_mark_the_server_offline(storage, server, worker):
+    engine, blobs = storage
+    queue_pair(engine, blobs)
+    worker.run_once()
+    assert worker.connection == "online"
+    key = queue_pair(engine, blobs, rgb=b"r9", nir=b"n9")
+    blobs.path(hashlib.sha256(b"n9").hexdigest()).chmod(0o600)
+    blobs.path(hashlib.sha256(b"n9").hexdigest()).unlink()
+    worker.run_once()
+    assert outbox_row(engine, key).status == "failed"
+    assert worker.connection == "online"

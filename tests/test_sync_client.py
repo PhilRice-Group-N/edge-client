@@ -159,3 +159,19 @@ def test_asset_upload_sends_raw_bytes_to_the_digest_path():
     assert result.outcome is Outcome.ACK
     assert seen[0].url.path == f"/v1/edge/assets/{'a' * 64}"
     assert seen[0].content == b"pixels"
+
+
+def test_asset_409_is_rejected_not_a_conflict():
+    client = client_for(lambda r: httpx.Response(409, json={"error": "conflict"}))
+    result = client.upload_asset("a" * 64, b"pixels")
+    client.close()
+    assert (result.outcome, result.status_code) == (Outcome.REJECTED, 409)
+    assert result.body
+
+
+def test_only_network_and_timeout_failures_are_transport_failures():
+    def drop(request):
+        raise httpx.ConnectError("injected", request=request)
+
+    assert post(drop).transport_failed is True
+    assert post(lambda r: httpx.Response(503)).transport_failed is False
