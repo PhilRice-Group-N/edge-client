@@ -11,6 +11,10 @@ restarted against the same state.
   acknowledged_replay`` with no new receipt; the same key with another digest commits a
   quarantine row and gets ``409 idempotency_digest_conflict``.
 
+Device auth follows the approved protocol (OD-17 (a), api-server#17): the token is bound to one
+``X-Device-ID``, and a wrong token, a mismatched or missing ID, or a ``revoke()``d credential all
+get the same ``401 device_unauthorized``.
+
 Faults (``inject``) are consumed one per matching request. Network faults only exist on the
 in-process ``transport()``; over a real socket ``slow_after_commit`` stands in for a timeout.
 
@@ -35,7 +39,9 @@ from edge.sync.client import canonical_payload
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ASSET_PATH = re.compile(r"/v1/edge/assets/([^/]+)")
 ASSET_KINDS = ["rgb_original", "nir_original"]
-DEFAULT_TOKEN = "synthetic-device-token"
+# Synthetic: the api-server's device-auth vector token (base64url of bytes 0..31).
+DEFAULT_DEVICE_ID = "0b5e1c1a-5f6e-4c1d-9a51-5e7d3c9b2a10"
+DEFAULT_TOKEN = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
 NETWORK_FAULTS = {
     "asset_drop",  # connection refused on the next asset PUT; nothing stored
@@ -63,9 +69,16 @@ CREATE TABLE IF NOT EXISTS requests (
 
 class FakeSyncServer:
     def __init__(
-        self, db: str | Path = ":memory:", *, token: str = DEFAULT_TOKEN, slow_seconds: float = 2.0
+        self,
+        db: str | Path = ":memory:",
+        *,
+        device_id: str = DEFAULT_DEVICE_ID,
+        token: str = DEFAULT_TOKEN,
+        slow_seconds: float = 2.0,
     ) -> None:
+        self.device_id = device_id
         self.token = token
+        self.revoked = False
         self.slow_seconds = slow_seconds
         self.offline = False  # every in-process request fails to connect
         self._slow = False
@@ -78,6 +91,10 @@ class FakeSyncServer:
 
     def close(self) -> None:
         self._db.close()
+
+    def revoke(self) -> None:
+        """Revoke the device credential: every later request gets ``401``."""
+        self.revoked = True
 
     def inject(self, *faults: str) -> None:
         unknown = set(faults) - NETWORK_FAULTS - HTTP_FAULTS
@@ -179,8 +196,12 @@ class FakeSyncServer:
     def _route(
         self, method: str, path: str, headers: httpx.Headers, body: bytes
     ) -> tuple[int, dict]:
-        if headers.get("x-device-token") != self.token or not headers.get("x-device-id"):
-            return self._log("auth", None, 401, {"error": "unauthorized"})
+        if (
+            self.revoked
+            or headers.get("x-device-token") != self.token
+            or headers.get("x-device-id") != self.device_id
+        ):
+            return self._log("auth", None, 401, {"error": "device_unauthorized"})
         if method == "PUT" and (match := ASSET_PATH.fullmatch(path)):
             return self._put_asset(match.group(1), body)
         if method == "POST" and path == "/v1/edge/sync":
@@ -312,9 +333,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fake /v1/edge sync server (test double)")
     parser.add_argument("--db", type=Path, required=True, help="SQLite file for receipts")
     parser.add_argument("--port", type=int, default=8020)
+    parser.add_argument("--device-id", default=DEFAULT_DEVICE_ID)
     parser.add_argument("--token", default=DEFAULT_TOKEN)
     args = parser.parse_args(argv)
-    server = FakeSyncServer(args.db, token=args.token)
+    server = FakeSyncServer(args.db, device_id=args.device_id, token=args.token)
     uvicorn.run(server.asgi(), host="127.0.0.1", port=args.port, log_level="info")
     return 0
 

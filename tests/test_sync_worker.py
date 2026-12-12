@@ -414,3 +414,31 @@ def test_a_local_read_error_does_not_mark_the_server_offline(storage, server, wo
     worker.run_once()
     assert outbox_row(engine, key).status == "failed"
     assert worker.connection == "online"
+
+
+def test_a_revoked_credential_pauses_the_thread_without_polling(storage, server):
+    # Regression: the paused row stays due, so idle polling for it spun at 100% CPU.
+    engine, blobs = storage
+    key = queue_pair(engine, blobs)
+    server.revoke()
+    worker = make_worker(storage, server.transport(), lambda: datetime.now(UTC))
+    worker.backoff = Backoff(0.01, 0.01)  # the paused row is past due almost at once
+    real_idle_wait = worker._idle_wait
+    idle_polls = []
+    worker._idle_wait = lambda: idle_polls.append(1) or real_idle_wait()
+    worker.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not worker.unauthorized:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        time.sleep(0.3)  # many backoff periods
+        worker.wake()
+        time.sleep(0.1)
+        assert idle_polls == []
+        assert len(server.requests("auth")) == 1
+        assert outbox_row(engine, key).status == "pending"
+    finally:
+        worker.stop()
+        worker.client.close()
+    assert worker._thread is None  # stop() still ends the paused thread

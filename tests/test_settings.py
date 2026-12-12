@@ -49,8 +49,8 @@ def _holds_secret(annotation) -> bool:
     return annotation is SecretStr or any(_holds_secret(arg) for arg in get_args(annotation))
 
 
-def test_only_the_placeholder_device_token_is_secret():
-    # sync_device_token is a fake-server placeholder until EDGE-M2-01 #12. A new secret setting,
-    # even an optional one (SecretStr | None), must be added here on purpose.
+def test_no_setting_holds_a_secret():
+    # The device token lives in the data dir (edge/identity, #12), not in the environment. A new
+    # secret setting, even an optional one (SecretStr | None), must be added here on purpose.
     secrets = {name for name, f in Settings.model_fields.items() if _holds_secret(f.annotation)}
-    assert secrets == {"sync_device_token"}
+    assert secrets == set()

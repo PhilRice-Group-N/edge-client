@@ -11,6 +11,10 @@ One entry per step, oldest due first:
    on ``409`` and ``failed`` on ``400``/``422`` (both halt retries and keep the server's body);
    anything else leaves the row ``pending`` with ``last_error``.
 
+A ``401``/``403`` (revoked, expired or wrong credential, EDGE-M2-01 #12) leaves the row
+``pending`` like a transient failure and pauses the worker: it claims nothing more until the
+device is enrolled again and the service restarts, so no attempt is spent on a dead credential.
+
 There is no recovery step at startup: a kill after the server committed but before step 3
 is resolved by the next attempt, which the server answers with ``acknowledged_replay``. Local
 data is never deleted here. Run one worker per data directory.
@@ -86,6 +90,7 @@ class OutboxWorker:
         self.idle_seconds = idle_seconds
         self.connection: Connection = "unknown"
         self.last_error: str | None = None
+        self.unauthorized = False  # paused until re-enrollment and restart
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -112,6 +117,9 @@ class OutboxWorker:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
+            if self.unauthorized:  # paused rows stay due: polling for them would spin
+                self._stop.wait()
+                break
             try:
                 if self.run_once():
                     continue
@@ -137,7 +145,9 @@ class OutboxWorker:
     # One step.
 
     def run_once(self) -> bool:
-        """Process the oldest due entry. Return False when nothing is due."""
+        """Process the oldest due entry. Return False when nothing is due or sync is paused."""
+        if self.unauthorized:
+            return False
         claim = self._claim()
         if claim is None:
             return False
@@ -203,7 +213,7 @@ class OutboxWorker:
         elif result.transport_failed:
             self.connection = "offline"
         values: dict = {"last_error": None if result.outcome is Outcome.ACK else result.detail}
-        if result.outcome is Outcome.TRANSIENT:
+        if result.outcome in (Outcome.TRANSIENT, Outcome.UNAUTHORIZED):
             # The claim's backoff started before the I/O; a 30 s timeout can outlast it. Count the
             # wait from now so a retry is never immediate and keeps its jitter.
             delay = self.backoff.delay(claim.attempt, self.rng)
@@ -215,6 +225,8 @@ class OutboxWorker:
         elif result.outcome is Outcome.REJECTED:
             values |= {"status": "failed", "server_response": result.body}
         self.last_error = values["last_error"]
+        if result.outcome is Outcome.UNAUTHORIZED:
+            self.unauthorized = True
         with Session(self.engine) as db:
             db.execute(
                 update(SyncOutbox)

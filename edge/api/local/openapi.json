@@ -420,21 +420,6 @@
             ],
             "title": "Deviceid"
           },
-          "deviceSecret": {
-            "anyOf": [
-              {
-                "format": "password",
-                "maxLength": 256,
-                "minLength": 1,
-                "type": "string",
-                "writeOnly": true
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Devicesecret"
-          },
           "edgeMode": {
             "anyOf": [
               {
@@ -678,6 +663,16 @@
           "counts": {
             "$ref": "#/components/schemas/SyncCounts"
           },
+          "device": {
+            "description": "unauthorized: the server refused the credential; sync is paused, data kept",
+            "enum": [
+              "unregistered",
+              "registered",
+              "unauthorized"
+            ],
+            "title": "Device",
+            "type": "string"
+          },
           "inference": {
             "const": "none",
             "description": "The edge never claims inference; results come from the server later",
@@ -729,6 +724,7 @@
           }
         },
         "required": [
+          "device",
           "sync",
           "connection",
           "inference",
@@ -817,9 +813,9 @@
     }
   },
   "info": {
-    "description": "Proposed /local contract v0.2.0: the accepted v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement) plus GET /local/sync/status. Sessions, pairs and training captures persist locally from a synthetic simulated or dataset-replay capture backend; device and settings operations return synthetic fixtures. Submitted pairs are queued for sync, which the outbox worker uploads when a sync URL is configured. There is no hardware capture, QC or inference.",
+    "description": "Proposed /local contract v0.3.0: the accepted v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement) plus GET /local/sync/status (v0.2.0) and the device credential state (v0.3.0). Sessions, pairs and training captures persist locally from a synthetic simulated or dataset-replay capture backend. Registration reads the credential enrolled at the device console, which never crosses this API; regions and settings return synthetic fixtures. Submitted pairs are queued for sync, which the outbox worker uploads when a sync URL is configured and the device is enrolled. There is no hardware capture, QC or inference.",
     "title": "GrainVision local edge API",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "x-accepted-version": "0.1.0",
     "x-contract-status": "proposed"
   },
@@ -884,6 +880,7 @@
     },
     "/local/device/claim": {
       "post": {
+        "description": "Always 409: credentials are provisioned by the server and enrolled at the device console, never through the browser (#12).",
         "operationId": "device_claim",
         "requestBody": {
           "content": {
@@ -912,14 +909,14 @@
             },
             "description": "Successful Response"
           },
-          "404": {
+          "409": {
             "content": {
               "application/json": {
                 "examples": {
-                  "not_found": {
+                  "invalid": {
                     "value": {
                       "error": {
-                        "code": "not_found",
+                        "code": "invalid",
                         "message": "Request failed"
                       }
                     }
@@ -930,7 +927,7 @@
                 }
               }
             },
-            "description": "not_found"
+            "description": "invalid"
           },
           "422": {
             "content": {
@@ -951,26 +948,6 @@
               }
             },
             "description": "invalid"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "unreachable": {
-                    "value": {
-                      "error": {
-                        "code": "unreachable",
-                        "message": "Request failed"
-                      }
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "unreachable"
           }
         },
         "summary": "Claim",
@@ -979,6 +956,7 @@
     },
     "/local/device/register": {
       "post": {
+        "description": "Stores the kiosk's region filter for the device enrolled at the console (ADR-007: regions are filters only). 409 if no credential is enrolled.",
         "operationId": "device_register",
         "requestBody": {
           "content": {
@@ -1006,6 +984,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "error": {
+                        "code": "invalid",
+                        "message": "Request failed"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid"
           },
           "422": {
             "content": {
@@ -1054,6 +1052,7 @@
     },
     "/local/device/registration": {
       "delete": {
+        "description": "Forgets the region filter. The credential stays: clear it at the console.",
         "operationId": "device_reset",
         "responses": {
           "204": {
@@ -1797,6 +1796,7 @@
     },
     "/local/settings/config": {
       "get": {
+        "description": "`deviceId` and `deviceSecretSet` reflect the enrolled credential (#12); the other fields are synthetic fixtures.",
         "operationId": "settings_getConfig",
         "responses": {
           "200": {
@@ -1840,7 +1840,7 @@
         "x-edge-services": "settings.getConfig"
       },
       "patch": {
-        "description": "Validates and discards input. No configuration or secret is stored. Synthetic fixture mode.",
+        "description": "Validates and discards input. No configuration is stored. Synthetic fixture mode. The device secret is never accepted here: it is enrolled at the device console (#12).",
         "operationId": "settings_saveConfig",
         "requestBody": {
           "content": {
@@ -1925,7 +1925,7 @@
     },
     "/local/sync/status": {
       "get": {
-        "description": "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, queued for sync, acknowledged or halted for review. It never reports inference.",
+        "description": "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, queued for sync, acknowledged or halted for review. It never reports inference. v0.3.0 (#12) adds `device`: `unauthorized` means the server refused the credential, sync is paused with every entry kept, and the device must be enrolled again.",
         "operationId": "local_syncStatus",
         "responses": {
           "200": {

@@ -12,6 +12,7 @@ from edge.app import create_app
 from edge.sessions import TRAINING_SESSION_ID
 from edge.settings import Settings
 from edge.storage.models import ImagePair, SyncOutbox
+from edge.sync.fake_server import DEFAULT_DEVICE_ID
 
 REQUESTS = {
     "device.register": {"regionId": "region-3"},
@@ -26,6 +27,7 @@ REQUESTS = {
 }
 STATUS = {
     "device.register": 201,
+    "device.claim": 409,  # credentials are enrolled at the console, never through the kiosk
     "capture.capturePair": 201,
     "sessions.create": 201,
     "training.capturePair": 201,
@@ -63,7 +65,9 @@ def test_operation_success(client, operation):
         response.text,
     )
     assert response.headers["X-GrainVision-Fixture"] == "synthetic"
-    if response.status_code != 204:
+    if response.status_code >= 400:
+        assert response.json()["error"]["code"] == "invalid"
+    elif response.status_code != 204:
         model = FIXTURE_MODELS[operation.operation_id]
         TypeAdapter(model).validate_python(response.json())
     else:
@@ -76,13 +80,6 @@ def test_operation_success(client, operation):
         ("post", "/local/sessions/unknown/pairs", {}, 404, "not_found"),
         ("post", "/local/sessions/unknown/submit", None, 409, "invalid"),
         ("post", "/local/device/claim", {"deviceId": "nope"}, 422, "invalid"),
-        (
-            "post",
-            "/local/device/claim",
-            {"deviceId": "00000000-0000-0000-0000-000000000000"},
-            404,
-            "not_found",
-        ),
         (
             "post",
             "/local/sessions",
@@ -210,12 +207,45 @@ def test_sessions_and_pairs_persist_across_restart(tmp_path):
             assert db.scalar(select(ImagePair.is_synthetic).limit(1)) is True
 
 
-def test_claim_normalizes_and_create_trims(client):
+def test_registration_is_the_enrolled_device_with_its_region_filter(client):
+    assert client.get("/local/device/registration").json() == {"device": None}  # no region yet
+    device = client.post("/local/device/register", json={"regionId": "region-3"}).json()
+    assert device["id"] == DEFAULT_DEVICE_ID
+    assert device["regionId"] == "region-3"
+    assert client.get("/local/device/registration").json() == {"device": device}
+
+    assert client.delete("/local/device/registration").status_code == 204
+    assert client.get("/local/device/registration").json() == {"device": None}  # region forgotten
+    assert client.get("/local/sync/status").json()["device"] == "registered"  # credential kept
+
+
+def test_config_reflects_the_enrolled_credential(client):
+    config = client.get("/local/settings/config").json()
+    assert (config["deviceId"], config["deviceSecretSet"]) == (DEFAULT_DEVICE_ID, True)
+
+
+def test_a_corrupt_region_file_asks_for_the_region_again(client):
+    region = client.app.state.settings.data_dir / "identity" / "region.json"
+    region.write_text('{"region_')  # e.g. truncated
+    assert client.get("/local/device/registration").json() == {"device": None}
+
+
+def test_register_without_an_enrolled_credential_points_to_the_console(tmp_path):
+    app = create_app(Settings(kiosk_dist_dir=tmp_path / "missing", data_dir=tmp_path / "data"))
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = client.post("/local/device/register", json=REQUESTS["device.register"])
+        assert response.status_code == 409
+        assert "python -m edge.identity enroll" in response.json()["error"]["message"]
+        assert client.get("/local/device/registration").json() == {"device": None}
+        assert client.get("/local/sync/status").json()["device"] == "unregistered"
+        assert client.get("/local/settings/config").json()["deviceSecretSet"] is False
+
+
+def test_claim_is_refused_and_create_trims(client):
     claim = client.post(
         "/local/device/claim", json={"deviceId": "  6D6D7340-0786-4438-AFAE-0C85246DF650  "}
     )
-    assert claim.status_code == 200
-    assert claim.json()["id"] == "6d6d7340-0786-4438-afae-0c85246df650"
+    assert claim.status_code == 409
     created = client.post("/local/sessions", json=REQUESTS["sessions.create"]).json()
     assert (created["name"], created["operatorName"], created["variety"]) == (
         "Example",

@@ -51,7 +51,7 @@ export type KioskState = {
   dismissTrainingError(): void
 
   loadSettings(): Promise<void>
-  saveConfig(c: Partial<EdgeConfig> & { deviceSecret?: string }): Promise<void>
+  saveConfig(c: Partial<Omit<EdgeConfig, 'deviceSecretSet'>>): Promise<void>
   setMode(mode: Device['mode']): void
 }
 

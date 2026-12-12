@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp } from 'lucide-react'
 import { ScreenShell } from '@/components/layout/ScreenShell'
 import { TopBar } from '@/components/layout/TopBar'
-import { Button, IconButton } from '@/components/ui/Button'
+import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Field } from '@/components/ui/Field'
 import { Select } from '@/components/ui/Select'
@@ -27,8 +27,6 @@ export function Settings() {
   const navigate = useNavigate()
   const { theme, setTheme, device, config, pairsOnDisk, configSave, loadSettings, saveConfig, setMode, resetDevice } = useKiosk()
   const [open, setOpen] = useState(false)
-  const [secret, setSecret] = useState('')
-  const [showSecret, setShowSecret] = useState(false)
   const [apiBaseUrl, setApiBaseUrl] = useState('')
   const [edgeMode, setEdgeMode] = useState<Mode>('production')
   const [confirmReset, setConfirmReset] = useState(false)
@@ -44,11 +42,8 @@ export function Settings() {
   }, [loadSettings])
 
   const save = async () => {
-    await saveConfig({ apiBaseUrl, edgeMode, ...(secret ? { deviceSecret: secret } : {}) })
-    if (useKiosk.getState().configSave.status === 'saved') {
-      setMode(edgeMode)
-      setSecret('')
-    }
+    await saveConfig({ apiBaseUrl, edgeMode })
+    if (useKiosk.getState().configSave.status === 'saved') setMode(edgeMode)
   }
   const saving = configSave.status === 'saving'
 
@@ -87,26 +82,15 @@ export function Settings() {
           <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-[56px] w-full items-center justify-between text-left">
             <span>
               <span className="block text-xs font-semibold tracking-widest text-fg-muted">CONFIGURATION</span>
-              {!open && <span className="text-sm text-fg-muted">Device ID, secret, API URL and edge mode</span>}
+              {!open && <span className="text-sm text-fg-muted">Device ID, credential, API URL and edge mode</span>}
             </span>
             {open ? <ChevronUp size={22} /> : <ChevronDown size={22} />}
           </button>
           {open && (
             <>
               <Field label="Device ID" mono value={config?.deviceId ?? ''} readOnly />
-              <Field
-                label="Device Secret"
-                type={showSecret ? 'text' : 'password'}
-                value={secret}
-                placeholder={config?.deviceSecretSet ? '•••••••••••• (set, write-only)' : 'Not set'}
-                autoComplete="off"
-                onChange={(e) => setSecret(e.target.value)}
-                trailing={
-                  <IconButton label={showSecret ? 'Hide secret' : 'Show secret'} onClick={() => setShowSecret(!showSecret)}>
-                    {showSecret ? <EyeOff size={20} /> : <Eye size={20} />}
-                  </IconButton>
-                }
-              />
+              <Row k="Device credential" v={config?.deviceSecretSet ? 'Enrolled' : 'Not enrolled'} />
+              <p className="text-sm text-fg-muted">Credentials are enrolled at the device console, never on this screen.</p>
               <Field label="API Base URL" value={apiBaseUrl} onChange={(e) => setApiBaseUrl(e.target.value)} />
               <div className="flex flex-col gap-1">
                 <span className="text-sm font-medium text-fg-muted">Edge Mode</span>

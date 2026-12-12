@@ -2,8 +2,9 @@
 
 A background worker uploads each submitted capture pair from the `sync_outbox` (see
 `edge/storage/README.md`): first both originals, then the `capture_pair_upload` event with
-`run_id = null`. It is built against the documented contract and a fake server. There is no
-real api-server, and real device credentials do not exist yet (EDGE-M2-01 #12).
+`run_id = null`. It is built against the documented contract and a fake server. It sends the
+device credential enrolled with `edge/identity` (EDGE-M2-01 #12) as `X-Device-ID` /
+`X-Device-Token`.
 
 **The wire format is provisional.** `PUT /v1/edge/assets/{sha256}` comes from the backend
 roadmap (WG-9), not the contracts doc, and the response envelopes are labelled illustrative.
@@ -16,8 +17,7 @@ api-server OpenAPI once that is frozen.
 | Setting | Meaning |
 |---|---|
 | `GV_EDGE_DATA_DIR` | Local storage the worker reads (default `<repo>/data`) |
-| `GV_EDGE_SYNC_URL` | Starts the worker. `https://`, or `http://` on a loopback address only. Unset: entries stay queued |
-| `GV_EDGE_SYNC_DEVICE_ID`, `GV_EDGE_SYNC_DEVICE_TOKEN` | Placeholder identity sent as `X-Device-ID` / `X-Device-Token`. Required with a sync URL |
+| `GV_EDGE_SYNC_URL` | Starts the worker if a device is enrolled. `https://`, or `http://` on a loopback address only. Unset: entries stay queued |
 | `GV_EDGE_SYNC_TIMEOUT_SECONDS` | Per request (default 30; connect is capped at 5) |
 | `GV_EDGE_SYNC_BACKOFF_BASE_SECONDS`, `..._CAP_SECONDS` | Backoff (defaults 2 and 300) |
 
@@ -25,9 +25,10 @@ Against the fake server:
 
 ```bash
 python -m edge.sync.fake_server --db fake-sync.sqlite3 --port 8020
-GV_EDGE_PORT=8010 GV_EDGE_SYNC_URL=http://127.0.0.1:8020 \
-  GV_EDGE_SYNC_DEVICE_ID=dev_syn_local GV_EDGE_SYNC_DEVICE_TOKEN=synthetic-device-token \
-  python -m edge
+# the fake server's synthetic credential (edge/sync/fake_server.py)
+echo AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 | \
+  python -m edge.identity enroll --device-id 0b5e1c1a-5f6e-4c1d-9a51-5e7d3c9b2a10
+GV_EDGE_PORT=8010 GV_EDGE_SYNC_URL=http://127.0.0.1:8020 python -m edge
 curl http://127.0.0.1:8010/local/sync/status
 ```
 
@@ -54,11 +55,13 @@ up at the worker's next idle poll (30 s).
   or corrupt local blob sets `failed`. Both stop retries and keep the server's body in
   `server_response` for operator review. Releasing them is an operator action that does not
   exist yet.
-- **Transient by default.** Timeouts, network errors, `5xx`, `401`/`403` (credentials are
-  EDGE-M2-01), unverified `200`s and a local blob that cannot be read right now (e.g. locked
+- **Transient by default.** Timeouts, network errors, `5xx`, unverified `200`s and a local blob that cannot be read right now (e.g. locked
   by a scanner) keep the row `pending` with `last_error`.
 - **Backoff.** Exponential with equal jitter: attempt *n* waits between *c*/2 and *c*, where
   *c* = min(cap, base·2ⁿ⁻¹).
+- **A refused credential pauses sync.** `401`/`403` (revoked, expired, spoofed or mismatched)
+  leaves the entry `pending` and stops the worker claiming entries; nothing is deleted or
+  failed. Status reports `device: unauthorized`. Enroll the new credential and restart.
 - **One worker per data directory.** Nothing claims rows across processes.
 - Local data is never deleted.
 
@@ -70,7 +73,8 @@ method lands with #9. It returns real outbox state, with no fixture header:
 
 - `counts`: `held` (waiting for submit), `queued`, `acknowledged`, `quarantinedConflict` and
   `failed`
-- `sync` (`enabled`/`disabled`) and `connection` (`unknown`/`online`/`offline`)
+- `device` (`unregistered`/`registered`/`unauthorized`, v0.3.0), `sync` (`enabled`/`disabled`)
+  and `connection` (`unknown`/`online`/`offline`)
 - `lastAcknowledgedAt`, `nextAttemptAt`, `lastError`
 - `attention`: the halted entries
 - `inference`: always `"none"`, so the kiosk shows queued-for-sync and never claims inference

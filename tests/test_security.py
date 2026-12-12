@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 
 from edge.api.local.operations import EDGE_SERVICES_MAPPING
+from edge.sync.fake_server import DEFAULT_TOKEN
 from tests.test_routes import REQUESTS, capture, new_session
 
 
@@ -15,9 +16,12 @@ def keys(value):
 
 
 def test_secret_never_echoes(client):
+    # The browser cannot hand the edge a secret, and the enrolled token never comes back out.
     sentinel = "SENTINEL-not-a-real-secret-7f3a"
-    saved = client.patch("/local/settings/config", json={"deviceSecret": sentinel})
-    assert saved.status_code == 204
+    refused = client.patch("/local/settings/config", json={"deviceSecret": sentinel})
+    assert refused.status_code == 422
+    assert sentinel not in refused.text
+    client.post("/local/device/register", json=REQUESTS["device.register"])
     session_id = new_session(client)
     path_ids = {"sessionId": session_id, "pairId": capture(client, session_id).json()["id"]}
     for operation in EDGE_SERVICES_MAPPING:
@@ -29,6 +33,7 @@ def test_secret_never_echoes(client):
         )
         response = client.request(operation.method.upper(), path, json=body)
         assert sentinel not in response.text + str(response.headers)
+        assert DEFAULT_TOKEN not in response.text + str(response.headers)
         if response.content and response.headers.get("content-type", "").startswith(
             "application/json"
         ):
@@ -37,10 +42,8 @@ def test_secret_never_echoes(client):
                 or ("secret" not in key.lower() and "token" not in key.lower())
                 for key in keys(response.json())
             )
-    for invalid in ("", "x" * 257):
-        response = client.patch("/local/settings/config", json={"deviceSecret": invalid})
-        assert response.status_code == 422
-        assert invalid not in response.text if invalid else True
+    status = client.get("/local/sync/status")
+    assert DEFAULT_TOKEN not in status.text
 
 
 def test_host_and_cors(client):

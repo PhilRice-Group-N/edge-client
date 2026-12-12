@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from edge.storage.models import SyncOutbox
 from edge.storage.repository import create_session, record_pair
-from edge.sync.fake_server import DEFAULT_TOKEN, FakeSyncServer
+from edge.sync.fake_server import DEFAULT_DEVICE_ID, DEFAULT_TOKEN, FakeSyncServer
 
-DEVICE_ID = "dev_syn_test_01"
+DEVICE_ID = DEFAULT_DEVICE_ID
 
 
 class FakeClock:

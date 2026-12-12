@@ -7,14 +7,21 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from edge import identity
 from edge.app import create_app
 from edge.settings import Settings
 from edge.sync.fake_server import FakeSyncServer
 from tests.sync_support import DEFAULT_TOKEN, DEVICE_ID, queue_pair, serve
 
 
-def app_client(tmp_path, **settings):
+def enroll(data_dir, token=DEFAULT_TOKEN):
+    identity.save(data_dir, identity.Credential.parse(DEVICE_ID, token))
+
+
+def app_client(tmp_path, *, enrolled=True, **settings):
     settings = {"kiosk_dist_dir": tmp_path / "missing", "data_dir": tmp_path / "data"} | settings
+    if enrolled:
+        enroll(settings["data_dir"])
     return TestClient(create_app(Settings(**settings)), base_url="http://127.0.0.1")
 
 
@@ -47,6 +54,7 @@ def test_reports_held_and_queued_work_and_never_inference(tmp_path):
     assert response.status_code == 200
     assert "X-GrainVision-Fixture" not in response.headers  # real state, not a fixture
     body = response.json()
+    assert body["device"] == "registered"
     assert body["sync"] == "disabled"
     assert body["inference"] == "none"
     assert body["counts"] == {
@@ -60,11 +68,7 @@ def test_reports_held_and_queued_work_and_never_inference(tmp_path):
 
 
 def sync_settings(url, **extra):
-    return {
-        "sync_url": url,
-        "sync_device_id": DEVICE_ID,
-        "sync_device_token": DEFAULT_TOKEN,
-    } | extra
+    return {"sync_url": url} | extra
 
 
 def submit_one_pair(client) -> None:
@@ -113,9 +117,6 @@ def test_status_is_in_the_schema_outside_the_edge_services_mapping(client):
     assert "x-edge-services" not in route
 
 
-SYNC = {"sync_device_id": DEVICE_ID, "sync_device_token": "t"}
-
-
 @pytest.mark.parametrize(
     "url",
     [
@@ -126,7 +127,7 @@ SYNC = {"sync_device_id": DEVICE_ID, "sync_device_token": "t"}
     ],
 )
 def test_accepts_https_or_loopback_http(url):
-    assert not Settings(sync_url=url, **SYNC).sync_url.endswith("/")
+    assert not Settings(sync_url=url).sync_url.endswith("/")
 
 
 @pytest.mark.parametrize(
@@ -141,19 +142,56 @@ def test_accepts_https_or_loopback_http(url):
 )
 def test_rejects_unsafe_sync_urls(url):
     with pytest.raises(ValidationError):
-        Settings(sync_url=url, **SYNC)
+        Settings(sync_url=url)
 
 
-@pytest.mark.parametrize("missing", ["sync_device_id", "sync_device_token"])
-def test_sync_requires_a_device_identity(missing):
-    values = {k: v for k, v in SYNC.items() if k != missing}
-    with pytest.raises(ValidationError):
-        Settings(sync_url="http://127.0.0.1:8020", **values)
+def test_without_an_enrolled_device_sync_stays_off_and_captures_stay_queued(tmp_path):
+    url = f"http://127.0.0.1:{unused_loopback_port()}"
+    with app_client(tmp_path, enrolled=False, **sync_settings(url)) as client:
+        submit_one_pair(client)
+        body = client.get("/local/sync/status").json()
+    assert (body["device"], body["sync"], body["counts"]["queued"]) == (
+        "unregistered",
+        "disabled",
+        1,
+    )
 
 
-def test_device_token_never_appears_in_errors_or_repr():
-    settings = Settings(sync_url="http://127.0.0.1:8020", **SYNC | {"sync_device_token": "s3cr3t"})
-    assert "s3cr3t" not in repr(settings)
-    with pytest.raises(ValidationError) as info:
-        Settings(sync_url="http://10.0.0.1", **SYNC | {"sync_device_token": "s3cr3t"})
-    assert "s3cr3t" not in str(info.value)
+def test_a_broken_credential_file_keeps_the_service_up_with_sync_off(tmp_path, caplog):
+    path = identity.credential_path(tmp_path / "data")
+    path.parent.mkdir(parents=True)
+    path.write_text('{"device_id": "x", "token": "leaky-secret"}')
+    if identity.POSIX:
+        path.chmod(0o600)
+    with app_client(tmp_path, enrolled=False, sync_url="http://127.0.0.1:1") as client:
+        assert client.get("/local/sync/status").json()["device"] == "unregistered"
+    assert "not a valid device credential" in caplog.text
+    assert "leaky-secret" not in caplog.text
+
+
+def test_revocation_pauses_sync_without_data_loss_until_re_enrollment(tmp_path, caplog):
+    server = FakeSyncServer(tmp_path / "server.sqlite3")
+    try:
+        with serve(server) as url:
+            server.revoke()
+            with app_client(tmp_path, **sync_settings(url)) as client:
+                submit_one_pair(client)
+                body = wait_for(client, lambda b: b["device"] == "unauthorized")
+                assert body["counts"]["queued"] == 1  # kept, not failed or deleted
+                assert body["lastError"].endswith("device unauthorized")
+                client.app.state.sync_worker.wake()
+                time.sleep(0.3)
+                assert len(server.requests("auth")) == 1  # paused: no retry on a dead credential
+
+            # The server issues a new credential; the operator enrolls it and restarts the service.
+            server.revoked = False
+            server.token = "BBECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+            enroll(tmp_path / "data", server.token)
+            settings = sync_settings(url, sync_backoff_base_seconds=0.01)
+            with app_client(tmp_path, enrolled=False, **settings) as client:
+                assert client.get("/local/sync/status").json()["device"] == "registered"
+                body = wait_for(client, lambda b: b["counts"]["acknowledged"] == 1, seconds=20)
+        assert len(server.receipts()) == 1
+        assert DEFAULT_TOKEN not in caplog.text and server.token not in caplog.text
+    finally:
+        server.close()

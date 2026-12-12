@@ -116,7 +116,13 @@ def test_validation_errors_are_rejected(status):
     assert result.body
 
 
-@pytest.mark.parametrize("status", [401, 403, 404, 429, 500, 502, 503])
+@pytest.mark.parametrize("status", [401, 403])
+def test_auth_failures_are_unauthorized_and_keep_no_body(status):
+    result = post(lambda r: httpx.Response(status, json={"error": "device_unauthorized"}))
+    assert (result.outcome, result.status_code, result.body) == (Outcome.UNAUTHORIZED, status, None)
+
+
+@pytest.mark.parametrize("status", [404, 429, 500, 502, 503])
 def test_other_statuses_are_transient(status):
     result = post(lambda r: httpx.Response(status))
     assert (result.outcome, result.reached_server) == (Outcome.TRANSIENT, True)

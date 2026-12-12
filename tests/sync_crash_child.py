@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session
 
 from edge.storage import open_storage
 from edge.sync.client import SyncClient
-from edge.sync.fake_server import DEFAULT_TOKEN
+from edge.sync.fake_server import DEFAULT_DEVICE_ID, DEFAULT_TOKEN
 from edge.sync.worker import OutboxWorker
 
 KILLED = 86
-DEVICE_ID = "dev_syn_crash_child"  # run as a script, so tests.sync_support is not importable
+DEVICE_ID = DEFAULT_DEVICE_ID  # run as a script, so tests.sync_support is not importable
 
 # stage -> (object, attribute, which call dies, die after the real call instead of before)
 STAGES = {

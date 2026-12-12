@@ -10,10 +10,8 @@ test('settings shows device rows and about without Roboflow fields', async ({ pa
   await expect(page.getByText('Rice chalkiness research screening, not an official grade')).toBeVisible()
   await page.getByRole('button', { name: /CONFIGURATION/ }).click()
   await expect(page.getByText('Roboflow')).toHaveCount(0)
-  await page.getByLabel('Device Secret').fill('hunter2')
-  await expect(page.getByLabel('Device Secret')).toHaveAttribute('type', 'password')
-  await page.getByRole('button', { name: 'Show secret' }).click()
-  await expect(page.getByLabel('Device Secret')).toHaveAttribute('type', 'text')
+  await expect(page.getByText('Device credential')).toBeVisible()
+  await expect(page.getByLabel('Device Secret')).toHaveCount(0) // enrolled at the console (#12)
 })
 
 test('save configuration: failure then success', async ({ page }) => {
