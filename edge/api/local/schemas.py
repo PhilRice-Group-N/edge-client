@@ -91,6 +91,8 @@ class CreateSessionRequest(RequestModel):
     operator_name: str | None
     name: str
     variety: str | None
+    # v0.4.0: the pre-registered api-server sample (OD-16 open); captures need one.
+    sample_id: UUID | None = None
 
     @field_validator("operator_name", "name", "variety")
     @classmethod

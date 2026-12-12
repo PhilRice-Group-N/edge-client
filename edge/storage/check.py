@@ -16,6 +16,7 @@ from edge.storage import BLOB_DIR, DB_FILE
 from edge.storage.blobs import BlobStore, sha256_file
 from edge.storage.db import make_engine
 from edge.storage.models import ImagePair, SyncOutbox
+from edge.sync.payload import stored_body_problem
 
 
 def check(db: Session, blobs: BlobStore) -> tuple[list[str], list[Path]]:
@@ -43,7 +44,11 @@ def check(db: Session, blobs: BlobStore) -> tuple[list[str], list[Path]]:
     no_outbox = select(ImagePair.id).where(~has_outbox)
     problems += [f"pair {pair_id}: no outbox row" for pair_id in db.scalars(no_outbox)]
     for row in db.scalars(select(SyncOutbox)):
-        if hashlib.sha256(row.payload.encode()).hexdigest() != row.payload_sha256:
+        if row.payload is None:  # not claimed yet: the worker builds the body then
+            continue
+        # A v1 body carries its event digest; a pre-v1 body (0004 failed them) hashed itself.
+        legacy = hashlib.sha256(row.payload.encode()).hexdigest() == row.payload_sha256
+        if not legacy and stored_body_problem(row.payload, row.payload_sha256 or ""):
             problems.append(f"outbox {row.idempotency_key}: payload does not match payload_sha256")
 
     stored = (blobs.root / "sha256").glob("*/*")

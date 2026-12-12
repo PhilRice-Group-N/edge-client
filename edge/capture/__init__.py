@@ -25,12 +25,15 @@ def capture_pair(
     *,
     replace_pair_id: UUID | None = None,
     training: bool = False,
+    training_sample_id: UUID | None = None,
 ) -> tuple[ImagePair, int]:
     """Store a new pair in the session, or retake ``replace_pair_id`` in its slot.
 
     Raises ``CaptureBusy`` while another capture runs, and the ``edge.sessions`` errors for an
-    unknown or submitted session. Every pair goes through Capture QC first: a failed pair raises
-    ``CaptureQcFailed`` and is not stored; a passed or flagged one is stored with its QC report.
+    unknown or submitted session or, before the camera fires, no sample to file the pair under
+    (``SampleMissing``: the session's, or ``training_sample_id``). Every pair goes through
+    Capture QC first: a failed pair raises ``CaptureQcFailed`` and is not stored; a passed or
+    flagged one is stored with its QC report.
     Training pairs are queued for sync at once; session pairs are held until the session is
     submitted. Returns the pair and its 1-based index, both read under the lock, so a discard
     waiting on the lock cannot delete the pair before the caller sees it.
@@ -39,9 +42,12 @@ def capture_pair(
         # Checked before the camera fires: a rejected request must not consume a capture.
         if training:
             sessions.training_session(db)
+            sample_id = training_sample_id
             replace_pair_id = None  # training pairs are queued at once and never retaken
         else:
-            sessions.get_open(db, session_id)
+            sample_id = sessions.get_open(db, session_id).sample_id
+        if sample_id is None:
+            raise sessions.SampleMissing
         bundle = backend.grab()
         result = qc.evaluate(bundle.rgb, bundle.nir, capture_source=bundle.capture_source)
         # The QC log line is the evidence EDGE-OBJ-02 asks for, failed pairs included.
@@ -58,6 +64,7 @@ def capture_pair(
             db,
             blobs,
             session_id=session_id,
+            sample_id=sample_id,
             rgb=bundle.rgb,
             nir=bundle.nir,
             capture_source=bundle.capture_source,
@@ -68,7 +75,6 @@ def capture_pair(
             analogue_gain=bundle.analogue_gain,
             illumination=bundle.illumination,
             qc_status=result.status,
-            qc_causes=result.causes,
             qc_flags=result.report,
             position=position,
             provenance=bundle.provenance,

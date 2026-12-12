@@ -1,5 +1,5 @@
-"""Local contract v0.3.0 (proposed): the accepted v0.1.0, the sync queue status (#8) and the
-device credential state (#12).
+"""Local contract v0.4.0 (proposed): the accepted v0.1.0, the sync queue status (#8), the
+device credential state (#12) and the session's api-server sample (#13).
 
 Sessions, pairs, training, media and local stats use local storage and the capture backend
 (EDGE-M1-03 #6). Registration reads the credential enrolled at the device console (#12); the
@@ -26,7 +26,7 @@ from edge.api.local.fixtures import payload
 from edge.capture import capture_pair as capture_into
 from edge.hal import CaptureBusy, CaptureFailed
 from edge.qc import CaptureQcFailed
-from edge.sessions import TRAINING_SESSION_ID, SessionClosed, SessionNotFound
+from edge.sessions import TRAINING_SESSION_ID, SampleMissing, SessionClosed, SessionNotFound
 from edge.storage.models import CaptureSession, ImagePair
 from edge.sync.status import queue_status
 
@@ -270,6 +270,8 @@ def capture_pair(
         raise LocalApiError(404, Code.NOT_FOUND, "Session not found") from None
     except SessionClosed:
         raise LocalApiError(409, Code.INVALID, "Session is already submitted") from None
+    except SampleMissing:
+        raise LocalApiError(422, Code.INVALID, "Session has no sample") from None
     except CaptureBusy:
         raise LocalApiError(409, Code.INVALID, "A capture is already in progress") from None
     except CaptureFailed:
@@ -309,6 +311,7 @@ def create_session(body: s.CreateSessionRequest, db: DbDep):
     now = datetime.now().astimezone()
     base = re.sub(r"[^A-Za-z0-9._-]", "-", re.sub(r"\s+", "-", body.variety or "Session"))
     session = CaptureSession(
+        sample_id=body.sample_id,
         name=body.name,
         operator_name=body.operator_name,
         variety=body.variety,
@@ -392,16 +395,27 @@ def submit(request: Request, db: DbDep, sessionId: str = Path(pattern=IDENTIFIER
     response_model=s.CapturePair,
     operation_id="training_capturePair",
     openapi_extra={"x-edge-services": "training.capturePair"},
-    responses=error_docs((504, Code.CAPTURE_TIMEOUT), (422, Code.CAPTURE_QC_FAILED)),
+    responses=error_docs(
+        (504, Code.CAPTURE_TIMEOUT), (422, Code.CAPTURE_QC_FAILED), (422, Code.INVALID)
+    ),
+    description="v0.4.0: 422 `invalid` when no training sample is configured.",
 )
 def training_capture(request: Request, db: DbDep):
     state = request.app.state
     try:
         pair, index = capture_into(
-            db, state.blobs, state.backend, state.qc, TRAINING_SESSION_ID, training=True
+            db,
+            state.blobs,
+            state.backend,
+            state.qc,
+            TRAINING_SESSION_ID,
+            training=True,
+            training_sample_id=state.settings.training_sample_id,
         )
     except CaptureQcFailed as exc:
         raise qc_failed(exc) from None
+    except SampleMissing:
+        raise LocalApiError(422, Code.INVALID, "No training sample is configured") from None
     except (CaptureBusy, CaptureFailed):
         # v0.1.0 documents only capture_timeout here; the kiosk already retries on it.
         logger.warning("Training capture did not complete", exc_info=True)

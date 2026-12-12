@@ -1,8 +1,5 @@
 """Writes for capture sessions and image pairs."""
 
-import hashlib
-import json
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -22,8 +19,10 @@ def create_session(
     operator_name: str | None = None,
     variety: str | None = None,
     device_id: UUID | None = None,
+    sample_id: UUID | None = None,
 ) -> CaptureSession:
     session = CaptureSession(
+        sample_id=sample_id,
         name=name,
         storage_label=storage_label,
         operator_name=operator_name,
@@ -49,8 +48,8 @@ def record_pair(
     exposure_us: int | None = None,
     analogue_gain: float | None = None,
     illumination: str | None = None,
+    sample_id: UUID | None = None,
     qc_status: str = "not_run",
-    qc_causes: Sequence[str] = (),
     qc_flags: dict[str, Any] | None = None,
     position: int | None = None,
     provenance: dict[str, Any] | None = None,
@@ -81,6 +80,7 @@ def record_pair(
         id=uuid4(),
         session_id=session_id,
         capture_source=capture_source,
+        sample_id=sample_id,
         is_synthetic=is_synthetic,
         rgb_sha256=blobs.put(rgb),
         nir_sha256=blobs.put(nir),
@@ -94,33 +94,13 @@ def record_pair(
         provenance=provenance,
     )
     key = f"capture_pair_upload:{pair.id}"
-    # shortcut: the canonical body and what payload_sha256 covers are provisional; align them
-    # with the api-server /v1/edge/sync contract in EDGE-M2-02 #13.
-    payload = json.dumps(
-        {
-            "event_type": "capture_pair_upload",
-            "idempotency_key": key,
-            "image_pair_id": str(pair.id),
-            "run_id": None,
-            # The edge's QC verdict travels with the pair, so a flagged pair never syncs as passed.
-            "qc": {"status": qc_status, "causes": list(qc_causes)},
-            "assets": [
-                {"kind": "rgb_original", "sha256": pair.rgb_sha256},
-                {"kind": "nir_original", "sha256": pair.nir_sha256},
-            ],
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
     if replaces is not None:
         delete_pair_rows(db, replaces)
     db.add_all(
         [
             pair,
             SyncOutbox(
-                idempotency_key=key,
-                payload=payload,
-                payload_sha256=hashlib.sha256(payload.encode()).hexdigest(),
+                idempotency_key=key,  # the body is built at the first claim (edge.sync)
                 next_attempt_at=None if held else datetime.now(UTC),
                 image_pair_id=pair.id,
             ),

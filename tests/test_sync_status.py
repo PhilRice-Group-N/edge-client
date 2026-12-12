@@ -11,7 +11,9 @@ from edge import identity
 from edge.app import create_app
 from edge.settings import Settings
 from edge.sync.fake_server import FakeSyncServer
-from tests.sync_support import DEFAULT_TOKEN, DEVICE_ID, queue_pair, serve
+from tests.sync_support import DEFAULT_TOKEN, DEVICE_ID, SAMPLE_ID, queue_pair, serve
+
+SAMPLE = str(SAMPLE_ID)
 
 
 def enroll(data_dir, token=DEFAULT_TOKEN):
@@ -19,7 +21,11 @@ def enroll(data_dir, token=DEFAULT_TOKEN):
 
 
 def app_client(tmp_path, *, enrolled=True, **settings):
-    settings = {"kiosk_dist_dir": tmp_path / "missing", "data_dir": tmp_path / "data"} | settings
+    settings = {
+        "kiosk_dist_dir": tmp_path / "missing",
+        "data_dir": tmp_path / "data",
+        "training_sample_id": SAMPLE,
+    } | settings
     if enrolled:
         enroll(settings["data_dir"])
     return TestClient(create_app(Settings(**settings)), base_url="http://127.0.0.1")
@@ -72,7 +78,7 @@ def sync_settings(url, **extra):
 
 
 def submit_one_pair(client) -> None:
-    body = {"operatorName": "Op", "name": "Plot 4", "variety": "NSIC Rc 222"}
+    body = {"operatorName": "Op", "name": "Plot 4", "variety": "NSIC Rc 222", "sampleId": SAMPLE}
     session_id = client.post("/local/sessions", json=body).json()["id"]
     assert client.post(f"/local/sessions/{session_id}/pairs", json={}).status_code == 201
     assert client.post(f"/local/sessions/{session_id}/submit").json()["queuedPairs"] == 1

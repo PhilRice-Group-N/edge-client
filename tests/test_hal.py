@@ -21,6 +21,7 @@ from edge.storage.repository import create_session
 from tests.qc_support import FakeCaptureQc
 
 QC = CoreCaptureQc()
+SAMPLE = uuid4()  # synthetic api-server sample
 
 
 def edit_manifest(path, change):
@@ -67,7 +68,7 @@ def test_replayed_pair_is_stored_with_its_original_digests(tmp_path, storage):
     manifest = write_synthetic_manifest(tmp_path / "set", count=1)
     entry = json.loads(manifest.read_text())["pairs"][0]
     with Db(engine) as db:
-        session = create_session(db, name="Replay", storage_label="replay")
+        session = create_session(db, name="Replay", storage_label="replay", sample_id=SAMPLE)
         pair, index = capture_pair(db, blobs, DatasetReplayBackend(manifest), QC, session.id)
         assert index == 1
         assert (pair.rgb_sha256, pair.nir_sha256) == (entry["rgb_sha256"], entry["nir_sha256"])
@@ -82,7 +83,7 @@ def test_digest_mismatch_is_rejected_and_nothing_is_stored(tmp_path, storage):
     nir.write_bytes(nir.read_bytes() + b" tampered")
     backend = DatasetReplayBackend(manifest)
     with Db(engine) as db:
-        session = create_session(db, name="Replay", storage_label="replay")
+        session = create_session(db, name="Replay", storage_label="replay", sample_id=SAMPLE)
         with pytest.raises(CaptureFailed, match="digest mismatch"):
             capture_pair(db, blobs, backend, QC, session.id)
         assert db.scalar(select(func.count()).select_from(ImagePair)) == 0
@@ -154,14 +155,19 @@ def test_rejected_capture_does_not_consume_a_replay_pair(tmp_path, storage):
     engine, blobs = storage
     backend = DatasetReplayBackend(write_synthetic_manifest(tmp_path / "set", count=3))
     with Db(engine) as db:
-        closed = create_session(db, name="Closed", storage_label="closed")
+        closed = create_session(db, name="Closed", storage_label="closed", sample_id=SAMPLE)
         capture_pair(db, blobs, backend, QC, closed.id)  # replays pair 0
         sessions.submit(db, closed.id)
         with pytest.raises(sessions.SessionNotFound):
             capture_pair(db, blobs, backend, QC, uuid4())
         with pytest.raises(sessions.SessionClosed):
             capture_pair(db, blobs, backend, QC, closed.id)
-        open_ = create_session(db, name="Open", storage_label="open")
+        unsampled = create_session(db, name="NoSample", storage_label="no-sample")
+        with pytest.raises(sessions.SampleMissing):
+            capture_pair(db, blobs, backend, QC, unsampled.id)
+        with pytest.raises(sessions.SampleMissing):
+            capture_pair(db, blobs, backend, QC, sessions.TRAINING_SESSION_ID, training=True)
+        open_ = create_session(db, name="Open", storage_label="open", sample_id=SAMPLE)
         pair, _ = capture_pair(db, blobs, backend, QC, open_.id)
         assert pair.provenance["replay"]["pair_index"] == 1
 
@@ -170,7 +176,7 @@ def test_discard_waiting_on_a_capture_cannot_break_its_result(storage):
     engine, blobs = storage
     backend = BlockingBackend()
     with Db(engine) as db:
-        session_id = create_session(db, name="Race", storage_label="race").id
+        session_id = create_session(db, name="Race", storage_label="race", sample_id=SAMPLE).id
     result, errors = [], []
 
     def run_capture():
@@ -204,7 +210,15 @@ def test_training_capture_never_replaces_a_pair(storage):
     engine, blobs = storage
     backend = SimulatedBackend()
     with Db(engine) as db:
-        first, _ = capture_pair(db, blobs, backend, QC, sessions.TRAINING_SESSION_ID, training=True)
+        first, _ = capture_pair(
+            db,
+            blobs,
+            backend,
+            QC,
+            sessions.TRAINING_SESSION_ID,
+            training=True,
+            training_sample_id=SAMPLE,
+        )
         _, index = capture_pair(
             db,
             blobs,
@@ -212,6 +226,7 @@ def test_training_capture_never_replaces_a_pair(storage):
             QC,
             sessions.TRAINING_SESSION_ID,
             training=True,
+            training_sample_id=SAMPLE,
             replace_pair_id=first.id,
         )
         assert index == 2

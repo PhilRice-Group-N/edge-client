@@ -25,6 +25,13 @@ class SessionClosed(Exception):
     """The session is submitted (read-only) or cannot be submitted."""
 
 
+class SampleMissing(Exception):
+    """No api-server sample to capture under: the session has none, or no training sample is set.
+
+    Refused before the camera fires: every pair must name the sample the server files it under.
+    """
+
+
 def get_open(db: Db, session_id: UUID) -> CaptureSession:
     session = None if session_id == TRAINING_SESSION_ID else db.get(CaptureSession, session_id)
     if session is None:
