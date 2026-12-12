@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -49,6 +50,7 @@ def record_pair(
     analogue_gain: float | None = None,
     illumination: str | None = None,
     qc_status: str = "not_run",
+    qc_causes: Sequence[str] = (),
     qc_flags: dict[str, Any] | None = None,
     position: int | None = None,
     provenance: dict[str, Any] | None = None,
@@ -101,7 +103,7 @@ def record_pair(
             "image_pair_id": str(pair.id),
             "run_id": None,
             # The edge's QC verdict travels with the pair, so a flagged pair never syncs as passed.
-            "qc": {"status": qc_status, "causes": (qc_flags or {}).get("causes", [])},
+            "qc": {"status": qc_status, "causes": list(qc_causes)},
             "assets": [
                 {"kind": "rgb_original", "sha256": pair.rgb_sha256},
                 {"kind": "nir_original", "sha256": pair.nir_sha256},

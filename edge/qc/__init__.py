@@ -5,7 +5,7 @@ The edge owns no QC math or thresholds (ADR-3): ``CoreCaptureQc`` decodes a pair
 ``app/core_adapter/grainvision_qc.py`` does, so device and server QC agree.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 import cv2
@@ -15,7 +15,8 @@ from grainvision_core.qc import evaluate_capture_qc
 
 QcStatus = Literal["passed", "failed", "flagged"]
 
-# The core's defaults, passed explicitly so a core upgrade cannot change them silently.
+# Owned by ai-model, not the edge: these are the core's own defaults, passed explicitly so the
+# report records what ran. tests/test_qc.py fails if they ever drift from the core's defaults.
 # Provisional until ai-model#3 approves GV-AI-01.
 THRESHOLDS = {
     "min_laplacian_var": 12.0,
@@ -28,7 +29,7 @@ THRESHOLDS = {
 class QcResult:
     status: QcStatus
     causes: tuple[str, ...]
-    report: dict[str, Any] = field(default_factory=dict)  # stored as ImagePair.qc_flags
+    report: dict[str, Any]  # stored as ImagePair.qc_flags
 
 
 class CaptureQcFailed(Exception):
@@ -40,7 +41,7 @@ class CaptureQcFailed(Exception):
 
 
 class CaptureQc(Protocol):
-    def evaluate(self, rgb: bytes, nir: bytes) -> QcResult: ...
+    def evaluate(self, rgb: bytes, nir: bytes, *, capture_source: str) -> QcResult: ...
 
 
 def _decode(data: bytes, flags: int) -> np.ndarray | None:
@@ -50,10 +51,14 @@ def _decode(data: bytes, flags: int) -> np.ndarray | None:
         return None
 
 
+def _is_svg(data: bytes) -> bool:
+    return data.lstrip().startswith((b"<svg", b"<?xml"))
+
+
 class CoreCaptureQc:
     """The genuine adapter: every pair the edge stores goes through this."""
 
-    def evaluate(self, rgb: bytes, nir: bytes) -> QcResult:
+    def evaluate(self, rgb: bytes, nir: bytes, *, capture_source: str) -> QcResult:
         report: dict[str, Any] = {
             "qc_engine": "grainvision_core",
             "core_version": grainvision_core.__version__,
@@ -62,31 +67,42 @@ class CoreCaptureQc:
             "thresholds": {**THRESHOLDS, "status": "provisional"},
         }
 
-        def unevaluated(status: QcStatus, *causes: str) -> QcResult:
-            return QcResult(status, causes, {**report, "evaluated": False, "causes": list(causes)})
+        def done(status: QcStatus, causes: tuple[str, ...], **details: Any) -> QcResult:
+            return QcResult(status, causes, {**report, **details, "causes": list(causes)})
 
-        if any(data.lstrip().startswith((b"<svg", b"<?xml")) for data in (rgb, nir)):
+        if _is_svg(rgb) and _is_svg(nir):
             # Synthetic SVG placeholders have no pixels to check: never a pass.
-            return unevaluated("flagged", "qc_not_evaluated", "synthetic_placeholder")
-        # shortcut: IMREAD_COLOR reduces a 16-bit RGB file to 8 bits; revisit if a capture
-        # source ever writes 16-bit RGB.
-        rgb_bgr = _decode(rgb, cv2.IMREAD_COLOR)
+            return done("flagged", ("qc_not_evaluated", "synthetic_placeholder"), evaluated=False)
+        # Neither flag applies EXIF orientation, like api-server's Pillow decode, so both
+        # channels keep their stored shape. shortcut: IMREAD_COLOR reduces 16-bit RGB to 8 bits;
+        # revisit if a capture source ever writes 16-bit RGB.
+        rgb_bgr = _decode(rgb, cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
         nir_img = _decode(nir, cv2.IMREAD_UNCHANGED)
-        bad = [name for name, img in (("rgb", rgb_bgr), ("nir", nir_img)) if img is None]
+        # Empty bytes are a missing channel for the core to flag; undecodable bytes fail here.
+        channels = (("rgb", rgb, rgb_bgr), ("nir", nir, nir_img))
+        bad = tuple(f"{name}_undecodable" for name, data, img in channels if data and img is None)
         if bad:
-            return unevaluated("failed", *(f"{name}_undecodable" for name in bad))
-        if nir_img.dtype != np.uint8:
+            return done("failed", bad, evaluated=False)
+        # As api-server: replayed JPEG is lossy archival data, so a pass becomes flagged.
+        lossy = capture_source == "dataset_replay" and any(
+            data.startswith(b"\xff\xd8\xff") for data in (rgb, nir)
+        )
+        lossy_cause = ("lossy_archival_jpeg",) if lossy else ()
+        if nir_img is not None and nir_img.dtype != np.uint8:
             # The core's clipping limits assume 8 bits; no approved 16-bit method yet (ai-model#3).
-            return unevaluated("flagged", "qc_not_evaluated", "unsupported_nir_bit_depth")
-        if nir_img.ndim == 3 and nir_img.shape[2] == 4:
+            causes = ("qc_not_evaluated", "unsupported_nir_bit_depth", *lossy_cause)
+            return done("flagged", causes, evaluated=False)
+        if nir_img is not None and nir_img.ndim == 3 and nir_img.shape[2] == 4:
             nir_img = nir_img[:, :, :3]  # drop alpha; the core converts 3-channel NIR itself
 
         result = evaluate_capture_qc(rgb_bgr, nir_img, require_nir=True, **THRESHOLDS)
-        causes = tuple("nir_missing" if f == "missing_nir" else f for f in result.flags)
-        report.update(
+        causes = (*("nir_missing" if f == "missing_nir" else f for f in result.flags), *lossy_cause)
+        status: QcStatus = "failed" if not result.passed else "flagged" if lossy else "passed"
+        return done(
+            status,
+            causes,
             evaluated=True,
             core_flags=list(result.flags),
-            causes=list(causes),
             metrics={
                 "laplacian_var_rgb": result.laplacian_var_rgb,
                 "laplacian_var_nir": result.laplacian_var_nir,
@@ -95,4 +111,3 @@ class CoreCaptureQc:
                 "clipped_high_frac_nir": result.clipped_high_frac_nir,
             },
         )
-        return QcResult("passed" if result.passed else "failed", causes, report)

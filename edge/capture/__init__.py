@@ -43,7 +43,7 @@ def capture_pair(
         else:
             sessions.get_open(db, session_id)
         bundle = backend.grab()
-        result = qc.evaluate(bundle.rgb, bundle.nir)
+        result = qc.evaluate(bundle.rgb, bundle.nir, capture_source=bundle.capture_source)
         # The QC log line is the evidence EDGE-OBJ-02 asks for, failed pairs included.
         logger.info("Capture QC %s: %s", result.status, result.report)
         if result.status == "failed":
@@ -68,6 +68,7 @@ def capture_pair(
             analogue_gain=bundle.analogue_gain,
             illumination=bundle.illumination,
             qc_status=result.status,
+            qc_causes=result.causes,
             qc_flags=result.report,
             position=position,
             provenance=bundle.provenance,
