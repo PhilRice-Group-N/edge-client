@@ -12,10 +12,11 @@ DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 class BlobStore:
     """Files live at ``<root>/sha256/<first 2 hex>/<digest>``, read-only once stored."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, create: bool = True) -> None:
         self.root = root
         self.tmp = root / "tmp"
-        self.tmp.mkdir(parents=True, exist_ok=True)
+        if create:
+            makedirs_durable(self.tmp)
 
     def path(self, digest: str) -> Path:
         if not DIGEST_RE.fullmatch(digest):  # the digest becomes a path: block traversal
@@ -27,15 +28,16 @@ class BlobStore:
         digest = hashlib.sha256(data).hexdigest()
         final = self.path(digest)
         if final.exists():
+            _fsync_dir(final.parent)  # an earlier crash may have left the entry unsynced
             return digest
-        final.parent.mkdir(parents=True, exist_ok=True)
+        makedirs_durable(final.parent)
         fd, tmp = tempfile.mkstemp(dir=self.tmp)
         try:
             with os.fdopen(fd, "wb") as file:
                 file.write(data)
                 file.flush()
+                _make_read_only(file.fileno(), tmp)  # before the fsync, so the mode is durable
                 os.fsync(file.fileno())
-            os.chmod(tmp, 0o444)
             try:
                 os.replace(tmp, final)
             except OSError:
@@ -46,7 +48,6 @@ class BlobStore:
             _unlink(tmp)
             raise
         _fsync_dir(final.parent)
-        _fsync_dir(final.parent.parent)
         return digest
 
     def discard_partial_writes(self) -> None:
@@ -55,14 +56,39 @@ class BlobStore:
             _unlink(leftover)
 
 
+def makedirs_durable(path: Path) -> None:
+    """Create ``path`` and fsync every new directory plus the existing parent that links them."""
+    created = []
+    existing = path
+    while not existing.exists():
+        created.append(existing)
+        existing = existing.parent
+    for directory in reversed(created):
+        directory.mkdir(exist_ok=True)
+    for directory in created:
+        _fsync_dir(directory)
+    if created:
+        _fsync_dir(existing)
+
+
 def sha256_file(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
+def _make_read_only(fd: int, path: str) -> None:
+    if hasattr(os, "fchmod"):
+        os.fchmod(fd, 0o444)
+    else:  # Windows
+        os.chmod(path, 0o444)
+
+
 def _unlink(path: str | Path) -> None:
     try:
         os.chmod(path, 0o600)  # Windows refuses to delete read-only files
+    except OSError:
+        pass
+    try:
         os.unlink(path)
     except FileNotFoundError:
         pass

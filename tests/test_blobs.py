@@ -1,4 +1,5 @@
 import hashlib
+import os
 import stat
 
 import pytest
@@ -35,4 +36,55 @@ def test_discard_partial_writes_removes_read_only_leftovers(tmp_path):
     leftover.write_bytes(b"half")
     leftover.chmod(0o444)
     blobs.discard_partial_writes()
+    assert list(blobs.tmp.iterdir()) == []
+
+
+def test_new_directories_and_modes_are_synced_in_order(tmp_path, monkeypatch):
+    from edge.storage import blobs as module
+
+    events = []
+    real_fsync = os.fsync
+    monkeypatch.setattr(module, "_fsync_dir", lambda path: events.append(("dir", path)))
+    monkeypatch.setattr(os, "fsync", lambda fd: (events.append(("fsync", None)), real_fsync(fd)))
+    real_mode = module._make_read_only
+    monkeypatch.setattr(
+        module,
+        "_make_read_only",
+        lambda fd, path: (events.append(("mode", None)), real_mode(fd, path)),
+    )
+
+    root = tmp_path / "data" / "blobs"
+    blobs = BlobStore(root)
+    synced = {path for kind, path in events if kind == "dir"}
+    assert {tmp_path, tmp_path / "data", root, root / "tmp"} <= synced
+
+    events.clear()
+    digest = blobs.put(b"original")
+    final = blobs.path(digest)
+    assert [kind for kind, _ in events if kind != "dir"] == ["mode", "fsync"]  # mode is durable
+    assert {final.parent, root / "sha256", root} <= {p for kind, p in events if kind == "dir"}
+
+
+def test_existing_blob_directory_is_synced_again(tmp_path, monkeypatch):
+    from edge.storage import blobs as module
+
+    blobs = BlobStore(tmp_path)
+    digest = blobs.put(b"original")
+    synced = []
+    monkeypatch.setattr(module, "_fsync_dir", synced.append)
+    blobs.put(b"original")
+    assert synced == [blobs.path(digest).parent]
+
+
+def test_mode_failure_aborts_without_publishing(tmp_path, monkeypatch):
+    from edge.storage import blobs as module
+
+    def refuse(fd, path):
+        raise OSError("chmod refused")
+
+    monkeypatch.setattr(module, "_make_read_only", refuse)
+    blobs = BlobStore(tmp_path)
+    with pytest.raises(OSError):
+        blobs.put(b"original")
+    assert not blobs.path(hashlib.sha256(b"original").hexdigest()).exists()
     assert list(blobs.tmp.iterdir()) == []

@@ -28,7 +28,11 @@ def check(db: Session, blobs: BlobStore) -> tuple[list[str], list[Path]]:
     referenced = set()
     for pair in db.scalars(select(ImagePair)):
         for digest in (pair.rgb_sha256, pair.nir_sha256):
-            path = blobs.path(digest)
+            try:
+                path = blobs.path(digest)
+            except ValueError:
+                problems.append(f"pair {pair.id}: malformed digest {digest!r}")
+                continue
             referenced.add(path)
             if not path.exists():
                 problems.append(f"pair {pair.id}: blob {digest} is missing")
@@ -53,8 +57,12 @@ def main(argv: list[str] | None = None) -> int:
     if not (data_dir / DB_FILE).is_file():
         print(f"no database at {data_dir / DB_FILE}", file=sys.stderr)
         return 1
-    with Session(make_engine(data_dir / DB_FILE)) as db:
-        problems, unreferenced = check(db, BlobStore(data_dir / BLOB_DIR))
+    engine = make_engine(data_dir / DB_FILE, read_only=True)
+    try:
+        with Session(engine) as db:
+            problems, unreferenced = check(db, BlobStore(data_dir / BLOB_DIR, create=False))
+    finally:
+        engine.dispose()
     for problem in problems:
         print(f"FAIL {problem}")
     size = sum(path.stat().st_size for path in unreferenced)

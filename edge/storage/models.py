@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, MetaData
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, MetaData, TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 CAPTURE_SOURCES = ("dataset_replay", "legacy_rpi_noir", "pi5_conveyor_v2")
@@ -19,8 +19,29 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _hex64(column: str) -> str:
+    return f"length({column}) = 64 AND {column} NOT GLOB '*[^0-9a-f]*'"
+
+
 def _one_of(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+class UTCDateTime(TypeDecorator):
+    """SQLite drops tzinfo, so store UTC wall time and attach UTC on read. Naive input is a bug."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.utcoffset() is None:
+            raise ValueError("datetime must be timezone-aware")
+        return value.astimezone(UTC)
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else value.replace(tzinfo=UTC)
 
 
 class Base(DeclarativeBase):
@@ -34,7 +55,7 @@ class Base(DeclarativeBase):
             "pk": "pk_%(table_name)s",
         }
     )
-    type_annotation_map = {datetime: DateTime(timezone=True)}
+    type_annotation_map = {datetime: UTCDateTime}
 
 
 class CaptureSession(Base):
@@ -53,8 +74,8 @@ class ImagePair(Base):
     __tablename__ = "image_pairs"
     __table_args__ = (
         CheckConstraint(_one_of("capture_source", CAPTURE_SOURCES), name="capture_source"),
-        CheckConstraint("length(rgb_sha256) = 64", name="rgb_sha256"),
-        CheckConstraint("length(nir_sha256) = 64", name="nir_sha256"),
+        CheckConstraint(_hex64("rgb_sha256"), name="rgb_sha256"),
+        CheckConstraint(_hex64("nir_sha256"), name="nir_sha256"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -74,7 +95,10 @@ class ImagePair(Base):
 
 class SyncOutbox(Base):
     __tablename__ = "sync_outbox"
-    __table_args__ = (CheckConstraint(_one_of("status", OUTBOX_STATUSES), name="status"),)
+    __table_args__ = (
+        CheckConstraint(_one_of("status", OUTBOX_STATUSES), name="status"),
+        CheckConstraint(_hex64("payload_sha256"), name="payload_sha256"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     idempotency_key: Mapped[str] = mapped_column(unique=True)

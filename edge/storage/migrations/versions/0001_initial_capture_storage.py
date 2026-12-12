@@ -29,7 +29,7 @@ def upgrade() -> None:
         sa.Column("variety", sa.String(), nullable=True),
         sa.Column("storage_label", sa.String(), nullable=False),
         sa.Column("device_id", sa.Uuid(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_capture_sessions")),
     )
     op.create_table(
@@ -45,14 +45,20 @@ def upgrade() -> None:
         sa.Column("illumination", sa.String(), nullable=True),
         sa.Column("qc_status", sa.String(), nullable=False),
         sa.Column("qc_flags", sa.JSON(), nullable=True),
-        sa.Column("captured_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("captured_at", sa.DateTime(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.CheckConstraint(
             "capture_source IN ('dataset_replay', 'legacy_rpi_noir', 'pi5_conveyor_v2')",
             name=op.f("ck_image_pairs_capture_source"),
         ),
-        sa.CheckConstraint("length(nir_sha256) = 64", name=op.f("ck_image_pairs_nir_sha256")),
-        sa.CheckConstraint("length(rgb_sha256) = 64", name=op.f("ck_image_pairs_rgb_sha256")),
+        sa.CheckConstraint(
+            "length(nir_sha256) = 64 AND nir_sha256 NOT GLOB '*[^0-9a-f]*'",
+            name=op.f("ck_image_pairs_nir_sha256"),
+        ),
+        sa.CheckConstraint(
+            "length(rgb_sha256) = 64 AND rgb_sha256 NOT GLOB '*[^0-9a-f]*'",
+            name=op.f("ck_image_pairs_rgb_sha256"),
+        ),
         sa.ForeignKeyConstraint(
             ["session_id"],
             ["capture_sessions.id"],
@@ -71,9 +77,13 @@ def upgrade() -> None:
         sa.Column("payload_sha256", sa.String(), nullable=False),
         sa.Column("status", sa.String(), nullable=False),
         sa.Column("retry_count", sa.Integer(), nullable=False),
-        sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("next_attempt_at", sa.DateTime(), nullable=True),
         sa.Column("image_pair_id", sa.Uuid(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.CheckConstraint(
+            "length(payload_sha256) = 64 AND payload_sha256 NOT GLOB '*[^0-9a-f]*'",
+            name=op.f("ck_sync_outbox_payload_sha256"),
+        ),
         sa.CheckConstraint(
             "status IN ('pending', 'acknowledged', 'quarantined_conflict')",
             name=op.f("ck_sync_outbox_status"),

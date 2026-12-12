@@ -56,7 +56,13 @@ def record_pair(
     # Checked before any blob is written, so a bad call leaves nothing behind.
     if capture_source not in CAPTURE_SOURCES:
         raise ValueError(f"capture_source must be one of {CAPTURE_SOURCES}")
-    if db.get(CaptureSession, session_id) is None:
+    if captured_at.utcoffset() is None:
+        raise ValueError("captured_at must be timezone-aware")
+    known = db.get(CaptureSession, session_id) is not None
+    # End the read snapshot before blob I/O: a snapshot held across it makes the later write fail
+    # with "database is locked" if another connection commits meanwhile, skipping busy_timeout.
+    db.rollback()
+    if not known:
         raise ValueError(f"unknown capture session {session_id}")
 
     pair = ImagePair(
@@ -100,5 +106,9 @@ def record_pair(
             ),
         ]
     )
-    db.commit()
+    try:
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
     return pair

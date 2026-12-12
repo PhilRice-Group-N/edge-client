@@ -20,8 +20,8 @@ interrupted blob writes. Call it once, before any writer runs.
 
 ## Guarantees
 
-- **Blob first, then one commit.** `record_pair` stores both originals (temp file, fsync, chmod
-  0444, rename, directory fsync), then inserts the image pair and its outbox row in one
+- **Blob first, then one commit.** `record_pair` stores both originals (temp file, chmod
+  0444, fsync, rename, then fsync of every new directory), then inserts the image pair and its outbox row in one
   transaction. A crash leaves at most an unreferenced blob, never a row without its blob.
 - **Identical bytes, one file.** The path is the digest; a second write of the same bytes is a
   no-op.
