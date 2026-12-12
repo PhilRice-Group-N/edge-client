@@ -1,0 +1,43 @@
+# GrainVision edge service (EDGE-M1-07). Install: see deploy/README.md.
+# Paths: app in /opt/grainvision-edge, data in /var/lib/grainvision-edge, config in
+# /etc/grainvision-edge/edge.env. Override with `systemctl edit grainvision-edge`.
+[Unit]
+Description=GrainVision edge service (loopback)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=grainvision
+Group=grainvision
+WorkingDirectory=/var/lib/grainvision-edge
+Environment=GV_EDGE_ENV=prod
+Environment=GV_EDGE_DATA_DIR=/var/lib/grainvision-edge
+Environment=GV_EDGE_KIOSK_DIST_DIR=/opt/grainvision-edge/kiosk-ui/dist
+EnvironmentFile=-/etc/grainvision-edge/edge.env
+ExecStart=/opt/grainvision-edge/.venv/bin/grainvision-edge
+# uvicorn finishes in-flight requests on SIGTERM.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=3
+# Settings errors exit 2: do not restart into a broken config.
+RestartPreventExitStatus=2
+
+StateDirectory=grainvision-edge
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
