@@ -9,12 +9,21 @@ import { Banner } from '@/components/ui/Banner'
 import { Card } from '@/components/ui/Card'
 import { Spinner } from '@/components/ui/Spinner'
 import { StatCard } from '@/components/ui/StatCard'
+import { useShallow } from 'zustand/react/shallow'
 import { useKiosk } from '@/store/kiosk'
 import { ERROR_TEXT, formatTime } from '@/lib'
 
 export function Training() {
   const navigate = useNavigate()
-  const { training, trainingCapture, loadTrainingStats, dismissTrainingError, onButtonPress } = useKiosk()
+  const { training, trainingCapture, loadTrainingStats, dismissTrainingError, onButtonPress } = useKiosk(
+    useShallow((s) => ({
+      training: s.training,
+      trainingCapture: s.trainingCapture,
+      loadTrainingStats: s.loadTrainingStats,
+      dismissTrainingError: s.dismissTrainingError,
+      onButtonPress: s.onButtonPress,
+    })),
+  )
   useEffect(() => {
     void loadTrainingStats()
     return onButtonPress(() => void useKiosk.getState().trainingCapture())
@@ -69,7 +78,7 @@ export function Training() {
           <Button variant="secondary" disabled={busy} onClick={() => void navigate({ to: '/home' })} className="flex-1">
             Done
           </Button>
-          <DevButton />
+          {import.meta.env.VITE_EDGE_SERVICES === 'mock' && <DevButton />}
         </div>
       </div>
     </ScreenShell>

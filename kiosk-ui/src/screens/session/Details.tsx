@@ -7,7 +7,7 @@ import { Banner } from '@/components/ui/Banner'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { Stepper } from '@/components/ui/Stepper'
-import { ERROR_TEXT, toCode } from '@/lib'
+import { ERROR_TEXT, storageLabelBase, toCode } from '@/lib'
 import type { ServiceErrorCode } from '@/services/types'
 import { useKiosk } from '@/store/kiosk'
 
@@ -52,7 +52,7 @@ export function Details() {
         </div>
         <Field label="Session name *" value={name} onChange={(e) => setName(e.target.value)} error={touched && missing ? 'Session name is required' : null} />
         <Field label="Rice variety (optional)" value={variety} onChange={(e) => setVariety(e.target.value)} />
-        <p className="text-sm text-fg-muted">Stored as {variety.trim().replace(/\s+/g, '-') || 'Session'}_YYYYMMDD_HHmmss</p>
+        <p className="text-sm text-fg-muted">Stored as {storageLabelBase(variety)}_YYYYMMDD_HHmmss</p>
         {error && <Banner>{ERROR_TEXT[error]}</Banner>}
         <Button disabled={starting} onClick={() => void start()}>
           {starting ? 'Starting…' : 'Start Session'}

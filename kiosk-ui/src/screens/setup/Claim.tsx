@@ -3,13 +3,14 @@ import { useNavigate } from '@tanstack/react-router'
 import { SetupFrame } from './SetupFrame'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
+import { useShallow } from 'zustand/react/shallow'
 import { useKiosk } from '@/store/kiosk'
 import { ERROR_TEXT, isUuid } from '@/lib'
 import { ArrowLeft } from 'lucide-react'
 
 export function Claim() {
   const navigate = useNavigate()
-  const { setup, claim, clearSetupError } = useKiosk()
+  const { setup, claim, clearSetupError } = useKiosk(useShallow((s) => ({ setup: s.setup, claim: s.claim, clearSetupError: s.clearSetupError })))
   const [id, setId] = useState('')
   useEffect(() => clearSetupError(), [clearSetupError])
   const valid = isUuid(id)

@@ -11,13 +11,26 @@ import { Card } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/Dialog'
 import { Spinner } from '@/components/ui/Spinner'
 import { PreviewDialog } from './PreviewDialog'
+import { useShallow } from 'zustand/react/shallow'
 import { useKiosk } from '@/store/kiosk'
 import { ERROR_TEXT, formatTime } from '@/lib'
 
 export function Capture() {
   const navigate = useNavigate()
   const { id } = useParams({ strict: false })
-  const { session, capture, submit, capturePair, recapturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk()
+  const { session, capture, submit, capturePair, recapturePair, deletePair, abandonSession, dismissCaptureError, onButtonPress } = useKiosk(
+    useShallow((s) => ({
+      session: s.session,
+      capture: s.capture,
+      submit: s.submit,
+      capturePair: s.capturePair,
+      recapturePair: s.recapturePair,
+      deletePair: s.deletePair,
+      abandonSession: s.abandonSession,
+      dismissCaptureError: s.dismissCaptureError,
+      onButtonPress: s.onButtonPress,
+    })),
+  )
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [recapturing, setRecapturing] = useState(false)
   const [confirmBack, setConfirmBack] = useState(false)
@@ -127,7 +140,7 @@ export function Capture() {
           >
             Submit for Analysis →
           </Button>
-          <DevButton />
+          {import.meta.env.VITE_EDGE_SERVICES === 'mock' && <DevButton />}
         </div>
       </div>
       <PreviewDialog

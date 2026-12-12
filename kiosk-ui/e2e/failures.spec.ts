@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test'
-import { capture, open, seed, startSession } from './helpers'
+import { HTTP, MOCK_ONLY, capture, expect, open, seed, startSession, test } from './helpers'
+
+test.skip(HTTP, MOCK_ONLY)
 
 test.beforeEach(async ({ page }) => seed(page))
 

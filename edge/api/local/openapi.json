@@ -823,7 +823,7 @@
   "paths": {
     "/local/capture/button-events": {
       "get": {
-        "description": "Provisional polling transport; #9 chooses polling or SSE. Synthetic empty event list.",
+        "description": "Polling transport (#9): the kiosk polls while a capture screen is open. Returns the kept presses with id > `after` (the last 100) and the new cursor; a cursor past the end restarts at 0.",
         "operationId": "capture_onButtonPress",
         "parameters": [
           {
@@ -1926,7 +1926,7 @@
     "/local/sync/status": {
       "get": {
         "description": "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, queued for sync, acknowledged or halted for review. It never reports inference. v0.3.0 (#12) adds `device`: `unauthorized` means the server refused the credential, sync is paused with every entry kept, and the device must be enrolled again.",
-        "operationId": "local_syncStatus",
+        "operationId": "sync_status",
         "responses": {
           "200": {
             "content": {
@@ -1939,7 +1939,8 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Sync Status"
+        "summary": "Sync Status",
+        "x-edge-services": "sync.status"
       }
     },
     "/local/training/pairs": {

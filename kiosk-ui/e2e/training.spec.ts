@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { open, seed } from './helpers'
+import { HTTP, MOCK_ONLY, expect, open, seed, test } from './helpers'
 
 test.beforeEach(async ({ page }) => seed(page))
 
@@ -10,7 +9,7 @@ test('training capture updates counts and last capture', async ({ page }) => {
   await expect(page.getByText('Capture button active: press the physical button or Capture to save a paired sample for dataset export')).toBeVisible()
   await expect(page.getByText('Last capture: —')).toBeVisible()
   await page.getByRole('button', { name: 'Capture Pair' }).click()
-  await expect(page.getByText('Capturing…').first()).toBeVisible()
+  if (!HTTP) await expect(page.getByText('Capturing…').first()).toBeVisible()
   await expect(page.getByText('Saved for export').locator('..').getByText('1', { exact: true })).toBeVisible()
   await expect(page.getByText('Last capture: —')).toHaveCount(0)
   await page.getByRole('button', { name: 'Done' }).click()
@@ -18,6 +17,7 @@ test('training capture updates counts and last capture', async ({ page }) => {
 })
 
 test('training error shows a banner and Try again recovers', async ({ page }) => {
+  test.skip(HTTP, MOCK_ONLY)
   await open(page, '/training', 'training-fail')
   await page.getByRole('button', { name: 'Capture Pair' }).click()
   await expect(page.getByRole('alert')).toBeVisible()

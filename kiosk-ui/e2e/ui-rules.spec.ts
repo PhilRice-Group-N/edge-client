@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
-import { seed } from './helpers'
-import { scenes } from './scenes'
+import type { Page } from '@playwright/test'
+import { HTTP, MOCK_ONLY, expect, seed, test } from './helpers'
+import { isMockOnly, scenes } from './scenes'
 
 const INTERACTIVE = 'button, a, [role=button], input, [role=combobox], [role=switch], [role=tab]'
 const FORBIDDEN = [
@@ -69,6 +69,7 @@ async function audit(page: Page, origin: string, requests: string[]) {
 for (const theme of ['dark', 'light'] as const) {
   for (const scene of scenes) {
     test(`ui rules: ${scene.name} (${theme})`, async ({ page, baseURL }) => {
+      test.skip(HTTP && isMockOnly(scene), MOCK_ONLY)
       const requests: string[] = []
       page.on('request', (r) => requests.push(r.url()))
       await seed(page, { registered: scene.registered ?? true, theme })

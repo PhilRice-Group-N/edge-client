@@ -34,4 +34,5 @@ EDGE_SERVICES_MAPPING = (
     Operation("settings.getConfig", "get", "/local/settings/config"),
     Operation("settings.saveConfig", "patch", "/local/settings/config"),
     Operation("settings.localStats", "get", "/local/settings/local-stats"),
+    Operation("sync.status", "get", "/local/sync/status"),
 )

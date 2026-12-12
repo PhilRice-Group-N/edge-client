@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session as Db
 
 from edge.api.local.fixtures import FIXTURE_MODELS
 from edge.api.local.operations import EDGE_SERVICES_MAPPING
-from edge.app import create_app
+from edge.app import REAL_DATA_PATHS, create_app
 from edge.sessions import TRAINING_SESSION_ID
 from edge.settings import Settings
 from edge.storage.models import ImagePair, SyncOutbox
@@ -64,12 +64,15 @@ def test_operation_success(client, operation):
         operation.service,
         response.text,
     )
-    assert response.headers["X-GrainVision-Fixture"] == "synthetic"
+    # sync.status reports the real outbox, so it carries no fixture marker.
+    expected = None if operation.path in REAL_DATA_PATHS else "synthetic"
+    assert response.headers.get("X-GrainVision-Fixture") == expected
     if response.status_code >= 400:
         assert response.json()["error"]["code"] == "invalid"
     elif response.status_code != 204:
-        model = FIXTURE_MODELS[operation.operation_id]
-        TypeAdapter(model).validate_python(response.json())
+        # sync.status has no fixture; its shape is covered in test_sync_status.py.
+        if operation.operation_id in FIXTURE_MODELS:
+            TypeAdapter(FIXTURE_MODELS[operation.operation_id]).validate_python(response.json())
     else:
         assert not response.content
 
@@ -189,6 +192,25 @@ def test_button_events_follow_the_cursor(client):
     assert client.get("/local/capture/button-events?after=2").json()["events"] == []
     # A cursor from before a restart starts over instead of hiding new presses.
     assert len(client.get("/local/capture/button-events?after=9").json()["events"]) == 2
+
+
+def test_button_events_keep_a_bounded_history_with_stable_ids(client):
+    from edge.hal import PRESS_HISTORY
+
+    for _ in range(PRESS_HISTORY + 5):
+        client.app.state.backend.press_button()
+    body = client.get("/local/capture/button-events?after=0").json()
+    ids = [e["id"] for e in body["events"]]
+    assert (len(ids), ids[0], ids[-1], body["cursor"]) == (
+        PRESS_HISTORY,
+        6,
+        PRESS_HISTORY + 5,
+        PRESS_HISTORY + 5,
+    )
+    after = PRESS_HISTORY + 3
+    assert [
+        e["id"] for e in client.get(f"/local/capture/button-events?after={after}").json()["events"]
+    ] == [PRESS_HISTORY + 4, PRESS_HISTORY + 5]
 
 
 def test_sessions_and_pairs_persist_across_restart(tmp_path):

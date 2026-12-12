@@ -5,13 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:http": "vite --mode http",
     "build": "tsc --noEmit && vite build",
+    "build:mock": "tsc --noEmit && vite build --mode mock --outDir dist-mock",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
     "e2e": "playwright test",
+    "e2e:http": "playwright test -c playwright.http.config.ts",
     "size": "node scripts/size.mjs"
   },
   "dependencies": {

@@ -1,9 +1,10 @@
+import { storageLabelBase } from '@/lib'
 import { ServiceError, type EdgeServices, type Session } from '../types'
 import { oneShot, type Scenario } from './scenario'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 export function storageLabel(variety: string | null, now = new Date()) {
-  const base = (variety?.trim() || 'Session').replace(/\s+/g, '-')
+  const base = storageLabelBase(variety)
   return `${base}_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
 }
 
@@ -12,8 +13,6 @@ export const sessionStore = new Map<string, Session>()
 const inFlightCaptures = new Map<string, number>()
 const lockedSessions = new Set<string>()
 let n = 0
-let activeId: string | null = null
-export const activeSession = () => (activeId ? sessionStore.get(activeId) : undefined)
 
 export const beginSessionCapture = (sessionId: string | undefined) => {
   if (!sessionId) return () => {}
@@ -44,7 +43,6 @@ export function createSessions(sc: Scenario): EdgeServices['sessions'] {
       n += 1
       const s: Session = { id: `s${n}`, operatorName, name: name.trim(), variety: variety?.trim() || null, storageLabel: storageLabel(variety), pairs: [] }
       sessionStore.set(s.id, s)
-      activeId = s.id
       return structuredClone(s)
     },
     async deletePair(sessionId, pairId) {
@@ -59,7 +57,6 @@ export function createSessions(sc: Scenario): EdgeServices['sessions'] {
       sessionStore.delete(sessionId)
       inFlightCaptures.delete(sessionId)
       lockedSessions.delete(sessionId)
-      if (activeId === sessionId) activeId = null
     },
   }
 }

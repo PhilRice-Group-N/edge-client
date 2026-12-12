@@ -134,7 +134,8 @@ def health(request: Request) -> dict:
 @router.get(
     "/sync/status",
     response_model=s.SyncStatus,
-    operation_id="local_syncStatus",
+    operation_id="sync_status",
+    openapi_extra={"x-edge-services": "sync.status"},
     description=(
         "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, "
         "queued for sync, acknowledged or halted for review. It never reports inference. "
@@ -284,7 +285,9 @@ def capture_pair(
     openapi_extra={"x-edge-services": "capture.onButtonPress"},
     responses=error_docs((422, Code.INVALID)),
     description=(
-        "Provisional polling transport; #9 chooses polling or SSE. Synthetic empty event list."
+        "Polling transport (#9): the kiosk polls while a capture screen is open. Returns the kept "
+        "presses with id > `after` (the last 100) and the new cursor; a cursor past the end "
+        "restarts at 0."
     ),
 )
 def button_events(request: Request, after: int = Query(default=0, ge=0)):

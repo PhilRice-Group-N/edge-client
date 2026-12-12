@@ -68,8 +68,8 @@ up at the worker's next idle poll (30 s).
 ## `GET /local/sync/status`
 
 This route is added by the proposed `/local` contract v0.2.0 (the accepted version is v0.1.0).
-It is a supporting route like `/local/health`, outside the `EdgeServices` mapping; the kiosk
-method lands with #9. It returns real outbox state, with no fixture header:
+Since #9 it is the kiosk's `sync.status()` method (operation ID `sync_status`), shown as the
+Settings "Sync queue" row. It returns real outbox state, with no fixture header:
 
 - `counts`: `held` (waiting for submit), `queued`, `acknowledged`, `quarantinedConflict` and
   `failed`

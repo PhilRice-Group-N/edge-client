@@ -1,7 +1,11 @@
 import { expect, type Page } from '@playwright/test'
 import { capture, open, startSession } from './helpers'
 
-export type Scene = { name: string; scenario?: string; registered?: boolean; run: (page: Page, scenario?: string) => Promise<void> }
+/** `mockOnly`: the scene shows a transient state that only the mock delays hold long enough to see. */
+export type Scene = { name: string; scenario?: string; registered?: boolean; mockOnly?: boolean; run: (page: Page, scenario?: string) => Promise<void> }
+
+/** Scenes the HTTP run skips: failure injection (`scenario`) and transient states. */
+export const isMockOnly = (s: Scene) => !!(s.scenario || s.mockOnly)
 
 const pickRegion = async (page: Page, name = 'Central Luzon') => {
   await page.getByRole('combobox', { name: 'Region' }).click()
@@ -51,6 +55,7 @@ export const scenes: Scene[] = [
   },
   {
     name: 'setup-region-registering',
+    mockOnly: true,
     registered: false,
     run: async (p) => {
       await open(p, '/setup/region')
@@ -120,6 +125,7 @@ export const scenes: Scene[] = [
   },
   {
     name: 'settings-saving',
+    mockOnly: true,
     run: async (p) => {
       await open(p, '/settings')
       await config(p)
@@ -186,6 +192,7 @@ export const scenes: Scene[] = [
   },
   {
     name: 'capture-capturing',
+    mockOnly: true,
     run: async (p) => {
       await toSession(p)
       await capture(p)
@@ -242,6 +249,7 @@ export const scenes: Scene[] = [
   },
   {
     name: 'submit-progress',
+    mockOnly: true,
     run: async (p) => {
       await toSession(p)
       await capture(p)
@@ -280,6 +288,7 @@ export const scenes: Scene[] = [
   },
   {
     name: 'training-capturing',
+    mockOnly: true,
     run: async (p) => {
       await open(p, '/training')
       await p.getByRole('button', { name: 'Capture Pair' }).click()

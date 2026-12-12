@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { capture, open, seed, startSession } from './helpers'
+import { HTTP, MOCK_ONLY, capture, expect, open, seed, startSession, test } from './helpers'
 
 test.beforeEach(async ({ page }) => seed(page))
 
@@ -28,8 +27,10 @@ test('full analysis flow with 3 captures, preview, submit and done', async ({ pa
 
   for (let i = 1; i <= 3; i++) {
     await capture(page)
-    await expect(page.getByRole('button', { name: 'Back' })).toBeDisabled()
-    await expect(page.getByText('Switching NIR and white light, hold still')).toBeVisible()
+    if (!HTTP) {
+      await expect(page.getByRole('button', { name: 'Back' })).toBeDisabled()
+      await expect(page.getByText('Switching NIR and white light, hold still')).toBeVisible()
+    }
     await expect(page.getByText(`${i} pairs captured`)).toBeVisible()
   }
   await expect(page.getByTestId('pair-card')).toHaveCount(3)
@@ -40,10 +41,13 @@ test('full analysis flow with 3 captures, preview, submit and done', async ({ pa
   await expect(page.getByText(/Sample 2 · .* · Synthetic/)).toBeVisible()
   const beforeRgb = await dialog.getByRole('img', { name: 'RGB image' }).getAttribute('src')
   await dialog.getByRole('button', { name: 'Recapture' }).click()
-  await expect(dialog.getByRole('button', { name: 'Capturing…' })).toBeDisabled()
-  await expect(dialog.getByRole('button', { name: 'Delete sample' })).toBeDisabled()
-  await expect(dialog.getByRole('button', { name: 'Close' })).toBeDisabled()
-  await expect(dialog.getByRole('tab', { name: 'NIR 850 nm' })).toBeDisabled()
+  if (!HTTP) {
+    // The in-flight lock only lasts as long as the mock's capture delay.
+    await expect(dialog.getByRole('button', { name: 'Capturing…' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Delete sample' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeDisabled()
+    await expect(dialog.getByRole('tab', { name: 'NIR 850 nm' })).toBeDisabled()
+  }
   await expect(dialog.getByRole('button', { name: 'Recapture' })).toBeEnabled()
   await expect(dialog.getByRole('heading', { name: 'Sample 2' })).toBeVisible()
   await expect(dialog.getByRole('img', { name: 'RGB image' })).not.toHaveAttribute('src', beforeRgb!)
@@ -59,9 +63,12 @@ test('full analysis flow with 3 captures, preview, submit and done', async ({ pa
   await expect(page.getByText('2 pairs captured')).toBeVisible()
 
   await page.getByRole('button', { name: 'Submit for Analysis →' }).click()
-  await expect(page.getByText('Submitting for Analysis')).toBeVisible()
-  await expect(page.getByText('Queuing 2 pairs…')).toBeVisible()
-  await expect(page.getByText('Keep the device on until this finishes.')).toBeVisible()
+  if (!HTTP) {
+    // The real service queues at once; only the mock delay holds the progress screen.
+    await expect(page.getByText('Submitting for Analysis')).toBeVisible()
+    await expect(page.getByText('Queuing 2 pairs…')).toBeVisible()
+    await expect(page.getByText('Keep the device on until this finishes.')).toBeVisible()
+  }
   await expect(page.getByText('Saved and queued for sync')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByText('Results appear in the dashboard after host analysis.')).toBeVisible()
   await page.getByRole('button', { name: 'Back to Home' }).click()
@@ -83,6 +90,7 @@ test('back with captured pairs asks to discard', async ({ page }) => {
 })
 
 test('opening and closing sample preview during active capture keeps Submit and Back disabled until capture settles', async ({ page }) => {
+  test.skip(HTTP, MOCK_ONLY)
   await open(page, '/home')
   await startSession(page)
   await capture(page)

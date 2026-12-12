@@ -1,5 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
-import { open, seed } from './helpers'
+import type { Locator, Page } from '@playwright/test'
+import { expect, open, seed, test } from './helpers'
 
 const EXPECTED_RING_RGB = {
   light: 'rgb(4, 120, 87)',
