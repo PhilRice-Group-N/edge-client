@@ -15,8 +15,12 @@ from edge.capture import capture_pair
 from edge.hal import CaptureBackend, CaptureBundle, CaptureBusy, CaptureFailed
 from edge.hal.replay import DatasetReplayBackend, write_synthetic_manifest
 from edge.hal.simulated import SimulatedBackend
+from edge.qc import CoreCaptureQc
 from edge.storage.models import ImagePair
 from edge.storage.repository import create_session
+from tests.qc_support import FakeCaptureQc
+
+QC = CoreCaptureQc()
 
 
 def edit_manifest(path, change):
@@ -64,7 +68,7 @@ def test_replayed_pair_is_stored_with_its_original_digests(tmp_path, storage):
     entry = json.loads(manifest.read_text())["pairs"][0]
     with Db(engine) as db:
         session = create_session(db, name="Replay", storage_label="replay")
-        pair, index = capture_pair(db, blobs, DatasetReplayBackend(manifest), session.id)
+        pair, index = capture_pair(db, blobs, DatasetReplayBackend(manifest), QC, session.id)
         assert index == 1
         assert (pair.rgb_sha256, pair.nir_sha256) == (entry["rgb_sha256"], entry["nir_sha256"])
         assert (pair.capture_source, pair.is_synthetic) == ("dataset_replay", True)
@@ -80,11 +84,11 @@ def test_digest_mismatch_is_rejected_and_nothing_is_stored(tmp_path, storage):
     with Db(engine) as db:
         session = create_session(db, name="Replay", storage_label="replay")
         with pytest.raises(CaptureFailed, match="digest mismatch"):
-            capture_pair(db, blobs, backend, session.id)
+            capture_pair(db, blobs, backend, QC, session.id)
         assert db.scalar(select(func.count()).select_from(ImagePair)) == 0
         assert not [p for p in (blobs.root / "sha256").rglob("*") if p.is_file()]
         # The damaged pair is skipped, so the next capture replays the next pair.
-        pair, _ = capture_pair(db, blobs, backend, session.id)
+        pair, _ = capture_pair(db, blobs, backend, QC, session.id)
         assert pair.provenance["replay"]["pair_index"] == 1
 
 
@@ -151,14 +155,14 @@ def test_rejected_capture_does_not_consume_a_replay_pair(tmp_path, storage):
     backend = DatasetReplayBackend(write_synthetic_manifest(tmp_path / "set", count=3))
     with Db(engine) as db:
         closed = create_session(db, name="Closed", storage_label="closed")
-        capture_pair(db, blobs, backend, closed.id)  # replays pair 0
+        capture_pair(db, blobs, backend, QC, closed.id)  # replays pair 0
         sessions.submit(db, closed.id)
         with pytest.raises(sessions.SessionNotFound):
-            capture_pair(db, blobs, backend, uuid4())
+            capture_pair(db, blobs, backend, QC, uuid4())
         with pytest.raises(sessions.SessionClosed):
-            capture_pair(db, blobs, backend, closed.id)
+            capture_pair(db, blobs, backend, QC, closed.id)
         open_ = create_session(db, name="Open", storage_label="open")
-        pair, _ = capture_pair(db, blobs, backend, open_.id)
+        pair, _ = capture_pair(db, blobs, backend, QC, open_.id)
         assert pair.provenance["replay"]["pair_index"] == 1
 
 
@@ -172,7 +176,7 @@ def test_discard_waiting_on_a_capture_cannot_break_its_result(storage):
     def run_capture():
         with Db(engine) as db:
             try:
-                result.append(capture_pair(db, blobs, backend, session_id))
+                result.append(capture_pair(db, blobs, backend, FakeCaptureQc(), session_id))
             except Exception as exc:  # surfaced by the assert below
                 errors.append(exc)
 
@@ -200,11 +204,12 @@ def test_training_capture_never_replaces_a_pair(storage):
     engine, blobs = storage
     backend = SimulatedBackend()
     with Db(engine) as db:
-        first, _ = capture_pair(db, blobs, backend, sessions.TRAINING_SESSION_ID, training=True)
+        first, _ = capture_pair(db, blobs, backend, QC, sessions.TRAINING_SESSION_ID, training=True)
         _, index = capture_pair(
             db,
             blobs,
             backend,
+            QC,
             sessions.TRAINING_SESSION_ID,
             training=True,
             replace_pair_id=first.id,
