@@ -9,6 +9,9 @@ export const isUuid = (s: string) => UUID_RE.test(s.trim())
 
 export const formatTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB') : '—')
 
+/** The folder-safe start of a storage label: the same rule as `create_session` in edge/api/local/routes.py. */
+export const storageLabelBase = (variety: string | null) => (variety?.trim() || 'Session').replace(/\s+/g, '-').replace(/[^A-Za-z0-9._-]/g, '-')
+
 export const toCode = (e: unknown): ServiceErrorCode => (e instanceof ServiceError ? e.code : 'unreachable')
 
 /** Screens never build error text themselves; they map ServiceError codes here. */

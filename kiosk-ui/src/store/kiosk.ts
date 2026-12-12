@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { services } from '@/services'
 import { toCode } from '@/lib'
-import type { CapturePair, Device, EdgeConfig, ServiceErrorCode, Region, Session, SubmitStep, Theme } from '@/services/types'
+import type { CapturePair, Device, EdgeConfig, ServiceErrorCode, Region, Session, SubmitStep, SyncStatus, Theme } from '@/services/types'
 
 type Status = 'idle' | 'busy' | 'error'
 type TrainingStats = { captured: number; savedForExport: number; last: string | null }
@@ -25,6 +25,7 @@ export type KioskState = {
 
   config: EdgeConfig | null
   pairsOnDisk: number
+  syncStatus: SyncStatus | null
   configSave: { status: 'idle' | 'saving' | 'saved' | 'failed' }
 
   boot(): Promise<void>
@@ -72,6 +73,7 @@ export const useKiosk = create<KioskState>((set, get) => ({
   training: { ...noError, stats: { captured: 0, savedForExport: 0, last: null } },
   config: null,
   pairsOnDisk: 0,
+  syncStatus: null,
   configSave: { status: 'idle' },
 
   async boot() {
@@ -140,7 +142,7 @@ export const useKiosk = create<KioskState>((set, get) => ({
     if (!session || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return
     set({ capture: { status: 'busy', error: null } })
     try {
-      const pair: CapturePair = await services.capture.capturePair()
+      const pair: CapturePair = await services.capture.capturePair(session.id)
       const { session: current, submit: curSubmit } = get()
       if (current && current.id === session.id && curSubmit.status !== 'busy' && curSubmit.step !== 'queued') {
         set({ session: { ...current, pairs: [...current.pairs, pair] } })
@@ -155,7 +157,7 @@ export const useKiosk = create<KioskState>((set, get) => ({
     if (!session || capture.status === 'busy' || submit.status === 'busy' || submit.step === 'queued') return null
     set({ capture: { status: 'busy', error: null } })
     try {
-      const pair: CapturePair = await services.capture.capturePair(pairId)
+      const pair: CapturePair = await services.capture.capturePair(session.id, pairId)
       const { session: current, submit: curSubmit } = get()
       if (current && current.id === session.id && curSubmit.status !== 'busy' && curSubmit.step !== 'queued') {
         set({ session: { ...current, pairs: current.pairs.map((p) => (p.id === pairId ? pair : p)) }, capture: { ...noError } })
@@ -223,8 +225,9 @@ export const useKiosk = create<KioskState>((set, get) => ({
   },
 
   async loadSettings() {
-    const [config, { pairsOnDisk }] = await Promise.all([services.settings.getConfig(), services.settings.localStats()])
-    set({ config, pairsOnDisk, configSave: { status: 'idle' } })
+    // The queue line is informational: a status failure shows a dash, never blocks Settings.
+    const [config, { pairsOnDisk }, syncStatus] = await Promise.all([services.settings.getConfig(), services.settings.localStats(), services.sync.status().catch(() => null)])
+    set({ config, pairsOnDisk, syncStatus, configSave: { status: 'idle' } })
   },
   async saveConfig(c) {
     set({ configSave: { status: 'saving' } })

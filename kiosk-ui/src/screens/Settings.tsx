@@ -10,9 +10,10 @@ import { Select } from '@/components/ui/Select'
 import { Switch } from '@/components/ui/Switch'
 import { Banner } from '@/components/ui/Banner'
 import { ConfirmDialog } from '@/components/ui/Dialog'
+import { useShallow } from 'zustand/react/shallow'
 import { useKiosk } from '@/store/kiosk'
 import { ERROR_TEXT } from '@/lib'
-import type { Mode } from '@/services/types'
+import type { Mode, SyncStatus } from '@/services/types'
 
 const Row = ({ k, v, mono }: { k: string; v: string | number; mono?: boolean }) => (
   <div className="flex items-center justify-between gap-4 py-2">
@@ -21,11 +22,35 @@ const Row = ({ k, v, mono }: { k: string; v: string | number; mono?: boolean }) 
   </div>
 )
 
+/** The real outbox queue (GET /local/sync/status): what is waiting, what the server has acknowledged. */
+const queueText = (q: SyncStatus | null) => {
+  if (!q) return '—'
+  if (q.device === 'unauthorized') return 'Paused: enroll the device again'
+  const { held, queued, acknowledged, quarantinedConflict, failed } = q.counts
+  const review = quarantinedConflict + failed
+  const parts = [`${queued} queued`, `${acknowledged} sent`, held ? `${held} in open sessions` : '', review ? `${review} need review` : '']
+  return parts.filter(Boolean).join(' · ') + (q.sync === 'disabled' ? ' (sync off)' : '')
+}
+
 const modeLabel = (m: Mode) => (m === 'production' ? 'Production' : 'Training')
 
 export function Settings() {
   const navigate = useNavigate()
-  const { theme, setTheme, device, config, pairsOnDisk, configSave, loadSettings, saveConfig, setMode, resetDevice } = useKiosk()
+  const { theme, setTheme, device, config, pairsOnDisk, syncStatus, configSave, loadSettings, saveConfig, setMode, resetDevice } = useKiosk(
+    useShallow((s) => ({
+      theme: s.theme,
+      setTheme: s.setTheme,
+      device: s.device,
+      config: s.config,
+      pairsOnDisk: s.pairsOnDisk,
+      syncStatus: s.syncStatus,
+      configSave: s.configSave,
+      loadSettings: s.loadSettings,
+      saveConfig: s.saveConfig,
+      setMode: s.setMode,
+      resetDevice: s.resetDevice,
+    })),
+  )
   const [open, setOpen] = useState(false)
   const [apiBaseUrl, setApiBaseUrl] = useState('')
   const [edgeMode, setEdgeMode] = useState<Mode>('production')
@@ -72,6 +97,7 @@ export function Settings() {
             <Row k="Device ID" v={device?.id ?? '—'} mono />
             <Row k="Mode" v={device ? modeLabel(device.mode) : '—'} />
             <Row k="Pairs on disk" v={pairsOnDisk} />
+            <Row k="Sync queue" v={queueText(syncStatus)} />
           </Card>
           <Button variant="ghost" className="self-start" onClick={() => setConfirmReset(true)}>
             Reset device (demo)

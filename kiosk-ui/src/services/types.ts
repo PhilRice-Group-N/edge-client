@@ -6,6 +6,15 @@ export type Session = { id: string; operatorName: string | null; name: string; v
 export type SubmitStep = 'saving' | 'queued'
 export type EdgeConfig = { deviceId: string; apiBaseUrl: string; edgeMode: Mode; deviceSecretSet: boolean }
 export type Theme = 'dark' | 'light'
+/** The part of `GET /local/sync/status` the kiosk shows; the wire also carries `attention` and `nextAttemptAt`. */
+export type SyncStatus = {
+  device: 'unregistered' | 'registered' | 'unauthorized'
+  sync: 'disabled' | 'enabled'
+  connection: 'unknown' | 'online' | 'offline'
+  counts: { held: number; queued: number; acknowledged: number; quarantinedConflict: number; failed: number }
+  lastAcknowledgedAt: string | null
+  lastError: string | null
+}
 
 export type ServiceErrorCode = 'unreachable' | 'not_found' | 'capture_timeout' | 'capture_qc_failed' | 'submit_failed' | 'save_failed' | 'invalid'
 
@@ -26,7 +35,7 @@ export interface EdgeServices {
     claim(deviceId: string): Promise<Device>
     reset(): Promise<void>
   }
-  capture: { capturePair(replacePairId?: string): Promise<CapturePair>; onButtonPress(cb: () => void): () => void }
+  capture: { capturePair(sessionId: string, replacePairId?: string): Promise<CapturePair>; onButtonPress(cb: () => void): () => void }
   sessions: {
     create(input: { operatorName: string | null; name: string; variety: string | null }): Promise<Session>
     deletePair(sessionId: string, pairId: string): Promise<Session>
@@ -41,4 +50,5 @@ export interface EdgeServices {
     saveConfig(c: Partial<Omit<EdgeConfig, 'deviceSecretSet'>>): Promise<void>
     localStats(): Promise<{ pairsOnDisk: number }>
   }
+  sync: { status(): Promise<SyncStatus> }
 }

@@ -86,12 +86,19 @@ describe('capture and sessions', () => {
     const s = make()
     const session = await s.sessions.create({ operatorName: null, name: 'A', variety: 'Sinandomeng' })
     expect(session.storageLabel).toMatch(/^Sinandomeng_\d{8}_\d{6}$/)
-    const p1 = await s.capture.capturePair()
-    await s.capture.capturePair()
+    const p1 = await s.capture.capturePair(session.id)
+    await s.capture.capturePair(session.id)
     expect(p1.source).toBe('synthetic')
     expect(p1.rgbUrl).toContain('SYNTHETIC')
     const after = await s.sessions.deletePair(session.id, p1.id)
     expect(after.pairs.map((p) => p.index)).toEqual([1])
+  })
+  it('sanitizes the storage label like the edge service', async () => {
+    const session = await make().sessions.create({ operatorName: null, name: 'A', variety: 'NSIC Rc 222/ä' })
+    expect(session.storageLabel).toMatch(/^NSIC-Rc-222--_\d{8}_\d{6}$/)
+  })
+  it('refuses a capture for an unknown session', async () => {
+    expect(await code(make().capture.capturePair('nope'))).toBe('not_found')
   })
   it('rejects an empty session name', async () => {
     expect(await code(make().sessions.create({ operatorName: null, name: '  ', variety: null }))).toBe('invalid')
@@ -106,17 +113,17 @@ describe('capture and sessions', () => {
   it('delete-fail fails once on deletePair then removes the pair', async () => {
     const s = make('?scenario=delete-fail')
     const session = await s.sessions.create({ operatorName: null, name: 'A', variety: null })
-    const p1 = await s.capture.capturePair()
+    const p1 = await s.capture.capturePair(session.id)
     expect(await code(s.sessions.deletePair(session.id, p1.id))).toBe('unreachable')
     const after = await s.sessions.deletePair(session.id, p1.id)
     expect(after.pairs).toHaveLength(0)
   })
   it('capture-timeout and capture-qc-fail each fire once', async () => {
     const s = make('?scenario=capture-timeout,capture-qc-fail')
-    await s.sessions.create({ operatorName: null, name: 'A', variety: null })
-    expect(await code(s.capture.capturePair())).toBe('capture_timeout')
-    expect(await code(s.capture.capturePair())).toBe('capture_qc_failed')
-    expect((await s.capture.capturePair()).index).toBe(1)
+    const session = await s.sessions.create({ operatorName: null, name: 'A', variety: null })
+    expect(await code(s.capture.capturePair(session.id))).toBe('capture_timeout')
+    expect(await code(s.capture.capturePair(session.id))).toBe('capture_qc_failed')
+    expect((await s.capture.capturePair(session.id)).index).toBe(1)
   })
   it('button press notifies listeners until unsubscribed', async () => {
     const { pressButton } = await import('./capture')
@@ -134,7 +141,7 @@ describe('submission, training, settings', () => {
   it('submits through saving then queued; submit-fail fires once', async () => {
     const s = make('?scenario=submit-fail')
     const session = await s.sessions.create({ operatorName: null, name: 'A', variety: null })
-    await s.capture.capturePair()
+    await s.capture.capturePair(session.id)
     expect(await code(s.submission.submit(session.id, () => {}))).toBe('submit_failed')
     const steps: string[] = []
     expect(await s.submission.submit(session.id, (x) => steps.push(x))).toEqual({ queuedPairs: 1 })
@@ -143,24 +150,24 @@ describe('submission, training, settings', () => {
   it('submission refuses while capture or recapture is in flight and locks submitted pairs', async () => {
     const s = make()
     const session = await s.sessions.create({ operatorName: null, name: 'Locked', variety: null })
-    const p1 = await s.capture.capturePair()
+    const p1 = await s.capture.capturePair(session.id)
 
-    const pendingCapture = s.capture.capturePair()
+    const pendingCapture = s.capture.capturePair(session.id)
     const captureSteps: string[] = []
     expect(await code(s.submission.submit(session.id, (x) => captureSteps.push(x)))).toBe('invalid')
     expect(captureSteps).toEqual([])
     await pendingCapture
 
-    const pendingRecapture = s.capture.capturePair(p1.id)
+    const pendingRecapture = s.capture.capturePair(session.id, p1.id)
     const recaptureSteps: string[] = []
     expect(await code(s.submission.submit(session.id, (x) => recaptureSteps.push(x)))).toBe('invalid')
     expect(recaptureSteps).toEqual([])
     await pendingRecapture
 
     const pendingSubmit = s.submission.submit(session.id, () => {})
-    expect(await code(s.capture.capturePair())).toBe('invalid')
+    expect(await code(s.capture.capturePair(session.id))).toBe('invalid')
     expect(await pendingSubmit).toEqual({ queuedPairs: 2 })
-    expect(await code(s.capture.capturePair())).toBe('invalid')
+    expect(await code(s.capture.capturePair(session.id))).toBe('invalid')
   })
   it('training counts captures; training-fail fires once', async () => {
     const s = make('?scenario=training-fail')
@@ -181,6 +188,16 @@ describe('submission, training, settings', () => {
     const c = await s.settings.getConfig()
     expect(c.apiBaseUrl).toBe('http://x')
     expect(c.deviceSecretSet).toBe(true)
+  })
+  it('sync status counts held pairs, then queued ones after submit', async () => {
+    const s = make()
+    const session = await s.sessions.create({ operatorName: null, name: 'Q', variety: null })
+    await s.capture.capturePair(session.id)
+    const before = (await s.sync.status()).counts
+    await s.submission.submit(session.id, () => {})
+    const after = (await s.sync.status()).counts
+    expect(after.queued - before.queued).toBe(1)
+    expect(before.held - after.held).toBe(1)
   })
   it('settings getConfig reflects the claimed device ID', async () => {
     const s = make()

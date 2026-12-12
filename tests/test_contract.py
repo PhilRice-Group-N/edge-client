@@ -33,7 +33,7 @@ def test_all_typescript_methods_mapped():
             block = block.split(f"  {areas[i + 1]}:", 1)[0]
         expected.update(f"{area}.{method}" for method in re.findall(r"\b(\w+)\([^\n]*?\):", block))
     assert expected == {row.service for row in EDGE_SERVICES_MAPPING}
-    assert len(EDGE_SERVICES_MAPPING) == 18
+    assert len(EDGE_SERVICES_MAPPING) == 19
 
 
 def test_routes_have_mapping_and_error_schemas():

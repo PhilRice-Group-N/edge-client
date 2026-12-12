@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session as Db
 
 from edge.api.local.fixtures import FIXTURE_MODELS
 from edge.api.local.operations import EDGE_SERVICES_MAPPING
-from edge.app import create_app
+from edge.app import REAL_DATA_PATHS, create_app
 from edge.sessions import TRAINING_SESSION_ID
 from edge.settings import Settings
 from edge.storage.models import ImagePair, SyncOutbox
@@ -64,12 +64,15 @@ def test_operation_success(client, operation):
         operation.service,
         response.text,
     )
-    assert response.headers["X-GrainVision-Fixture"] == "synthetic"
+    # sync.status reports the real outbox, so it carries no fixture marker.
+    expected = None if operation.path in REAL_DATA_PATHS else "synthetic"
+    assert response.headers.get("X-GrainVision-Fixture") == expected
     if response.status_code >= 400:
         assert response.json()["error"]["code"] == "invalid"
     elif response.status_code != 204:
-        model = FIXTURE_MODELS[operation.operation_id]
-        TypeAdapter(model).validate_python(response.json())
+        # sync.status has no fixture; its shape is covered in test_sync_status.py.
+        if operation.operation_id in FIXTURE_MODELS:
+            TypeAdapter(FIXTURE_MODELS[operation.operation_id]).validate_python(response.json())
     else:
         assert not response.content
 

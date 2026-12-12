@@ -111,10 +111,10 @@ def test_submit_wakes_the_worker_and_the_pair_syncs_end_to_end(tmp_path):
         server.close()
 
 
-def test_status_is_in_the_schema_outside_the_edge_services_mapping(client):
+def test_status_maps_to_the_kiosk_sync_status_method(client):
     route = client.get("/local/openapi.json").json()["paths"]["/local/sync/status"]["get"]
-    assert route["operationId"] == "local_syncStatus"
-    assert "x-edge-services" not in route
+    assert route["operationId"] == "sync_status"
+    assert route["x-edge-services"] == "sync.status"
 
 
 @pytest.mark.parametrize(

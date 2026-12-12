@@ -1926,7 +1926,7 @@
     "/local/sync/status": {
       "get": {
         "description": "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, queued for sync, acknowledged or halted for review. It never reports inference. v0.3.0 (#12) adds `device`: `unauthorized` means the server refused the credential, sync is paused with every entry kept, and the device must be enrolled again.",
-        "operationId": "local_syncStatus",
+        "operationId": "sync_status",
         "responses": {
           "200": {
             "content": {
@@ -1939,7 +1939,8 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Sync Status"
+        "summary": "Sync Status",
+        "x-edge-services": "sync.status"
       }
     },
     "/local/training/pairs": {

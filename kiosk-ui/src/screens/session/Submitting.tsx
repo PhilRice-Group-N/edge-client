@@ -5,13 +5,14 @@ import { ScreenShell } from '@/components/layout/ScreenShell'
 import { Button } from '@/components/ui/Button'
 import { Banner } from '@/components/ui/Banner'
 import { Spinner } from '@/components/ui/Spinner'
+import { useShallow } from 'zustand/react/shallow'
 import { useKiosk } from '@/store/kiosk'
 import { ERROR_TEXT, cn } from '@/lib'
 
 export function Submitting() {
   const navigate = useNavigate()
   const { id } = useParams({ strict: false })
-  const { session, submit, submitSession } = useKiosk()
+  const { session, submit, submitSession } = useKiosk(useShallow((s) => ({ session: s.session, submit: s.submit, submitSession: s.submitSession })))
   const started = useRef(false)
   const ok = !!session && session.id === id
 

@@ -134,7 +134,8 @@ def health(request: Request) -> dict:
 @router.get(
     "/sync/status",
     response_model=s.SyncStatus,
-    operation_id="local_syncStatus",
+    operation_id="sync_status",
+    openapi_extra={"x-edge-services": "sync.status"},
     description=(
         "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, "
         "queued for sync, acknowledged or halted for review. It never reports inference. "

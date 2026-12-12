@@ -2,7 +2,7 @@ import { ServiceError, type CapturePair, type EdgeServices } from '../types'
 import { DELAYS, delay } from './fixtures'
 import { syntheticImage } from './images'
 import { oneShot, type Scenario } from './scenario'
-import { activeSession, beginSessionCapture, isSessionLocked, sessionStore } from './sessions'
+import { beginSessionCapture, isSessionLocked, sessionStore } from './sessions'
 
 let counter = 0
 
@@ -21,16 +21,16 @@ export function createCapture(sc: Scenario): EdgeServices['capture'] {
   const timeout = oneShot(sc, 'capture-timeout')
   const qc = oneShot(sc, 'capture-qc-fail')
   return {
-    async capturePair(replacePairId?: string) {
-      const originId = activeSession()?.id
-      if (originId && isSessionLocked(originId)) throw new ServiceError('invalid')
-      const endCapture = beginSessionCapture(originId)
+    async capturePair(sessionId: string, replacePairId?: string) {
+      if (!sessionStore.has(sessionId)) throw new ServiceError('not_found')
+      if (isSessionLocked(sessionId)) throw new ServiceError('invalid')
+      const endCapture = beginSessionCapture(sessionId)
       try {
         await delay(DELAYS.capture)
         if (timeout()) throw new ServiceError('capture_timeout')
         if (qc()) throw new ServiceError('capture_qc_failed')
-        // Attach or replace the pair only if the originating session still exists and is not locked by submission.
-        const session = originId && !isSessionLocked(originId) ? sessionStore.get(originId) : undefined
+        // Attach or replace the pair only if the session still exists and is not locked by submission.
+        const session = isSessionLocked(sessionId) ? undefined : sessionStore.get(sessionId)
         if (session && replacePairId) {
           const idx = session.pairs.findIndex((p) => p.id === replacePairId)
           if (idx !== -1) {

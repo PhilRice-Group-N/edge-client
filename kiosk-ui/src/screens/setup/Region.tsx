@@ -5,12 +5,23 @@ import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Select'
 import { Banner } from '@/components/ui/Banner'
 import { Spinner } from '@/components/ui/Spinner'
+import { useShallow } from 'zustand/react/shallow'
 import { useKiosk } from '@/store/kiosk'
 import { ERROR_TEXT } from '@/lib'
 
 export function Region() {
   const navigate = useNavigate()
-  const { regions, regionsStatus, regionsError, setup, loadRegions, register, clearSetupError } = useKiosk()
+  const { regions, regionsStatus, regionsError, setup, loadRegions, register, clearSetupError } = useKiosk(
+    useShallow((s) => ({
+      regions: s.regions,
+      regionsStatus: s.regionsStatus,
+      regionsError: s.regionsError,
+      setup: s.setup,
+      loadRegions: s.loadRegions,
+      register: s.register,
+      clearSetupError: s.clearSetupError,
+    })),
+  )
   const [regionId, setRegionId] = useState('')
   useEffect(() => {
     clearSetupError()
