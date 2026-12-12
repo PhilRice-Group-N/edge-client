@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "grainvision-edge"
 version = "0.1.0"
 description = "Provisional local GrainVision edge service"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     "alembic>=1.13,<2.0",
     "fastapi>=0.115,<1.0",
