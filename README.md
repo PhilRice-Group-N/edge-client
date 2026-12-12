@@ -24,7 +24,7 @@ TypeScript mocks (see `kiosk-ui/README.md`).
 
 ## Local edge service
 
-Requires Python 3.12. From the repository root:
+Requires Python 3.12 or 3.13. From the repository root:
 
 ```bash
 python3.12 -m venv .venv
@@ -68,4 +68,11 @@ To regenerate locks, install `pip-tools` inside `.venv`, then run
 and the same command with `requirements-dev.in` and `requirements-dev.lock`. Regenerate the
 snapshot with `python -m edge.api.local.openapi --write` after an intentional contract change.
 
-Python 3.12 compatibility with Raspberry Pi OS remains an EDGE-M3-01/02 open item.
+Python 3.13 (Raspberry Pi OS / Debian 13): all locked runtime wheels exist for cp313 aarch64.
+On the Pi use the system camera stack: `python3 -m venv --system-site-packages .venv`, then
+install `requirements.lock` with `--require-hashes` as above.
+
+Mode B legacy Pi capture (EDGE-M3-02 #15): `GV_EDGE_CAPTURE_BACKEND=legacy_pi`
+(`edge/hal/legacy_pi.py`, settings in `.env.example`). The lights stay **disarmed** by
+default, so captures are refused. Arming needs the relay wiring verified and a separate
+lamp power line for OFF. Physical qualification is deferred to #34 (NOT EXECUTED).

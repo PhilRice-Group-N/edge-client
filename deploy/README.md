@@ -35,7 +35,13 @@ cp /opt/grainvision-edge/deploy/grainvision-kiosk.service ~/.config/systemd/user
 systemctl --user daemon-reload && systemctl --user enable --now grainvision-kiosk
 ```
 
-Headless: skip the kiosk unit; the service does not need Chromium.
+Headless: skip the kiosk unit; the service does not need Chromium. Open the kiosk from a laptop
+with `ssh -L 8100:127.0.0.1:8000 rpi` and http://127.0.0.1:8100.
+
+Legacy Pi (EDGE-M3-02): add `grainvision` to the `video` and `gpio` groups and build the venv
+with `--system-site-packages`. The service runs simulated until the relay is qualified (#34).
+To reach a laptop api-server, open a reverse tunnel with
+`ssh -R 127.0.0.1:18000:127.0.0.1:8000 rpi` and set `GV_EDGE_SYNC_URL=http://127.0.0.1:18000`.
 
 Device enrollment (`python -m edge.identity enroll`) must run as `grainvision` with
 `GV_EDGE_DATA_DIR=/var/lib/grainvision-edge` so the credential lands in the service's data dir.
