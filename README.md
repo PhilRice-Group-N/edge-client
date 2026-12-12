@@ -7,8 +7,10 @@ Electron-free edge software for the GrainVision rice chalkiness research station
 The local FastAPI service is a **synthetic foundation**. Its `/local` contract v0.1.0 is
 accepted by Project Owner decision, with an explicit owner exception for the Shared Edge and kiosk-ui
 reviewer agreement (see `edge/api/local/README.md`). The button-event transport stays provisional.
-It provides no persistence, hardware capture, QC, inference, sync, or LAN access. The existing
-`kiosk-ui/` UI still uses mocks; its HTTP client belongs to #9.
+It provides no hardware capture, QC, inference, sync, or LAN access. The `edge/storage` library
+(SQLite WAL, the SHA-256 blob store and the sync outbox; see `edge/storage/README.md`) exists,
+but no `/local` route uses it until #6. The existing `kiosk-ui/` UI still uses mocks; its HTTP
+client belongs to #9.
 
 ## Local edge service
 

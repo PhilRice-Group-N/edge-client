@@ -1,0 +1,104 @@
+"""Writes for capture sessions and image pairs."""
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy.orm import Session
+
+from edge.storage.blobs import BlobStore
+from edge.storage.models import CAPTURE_SOURCES, CaptureSession, ImagePair, SyncOutbox
+
+
+def create_session(
+    db: Session,
+    *,
+    name: str,
+    storage_label: str,
+    operator_name: str | None = None,
+    variety: str | None = None,
+    device_id: UUID | None = None,
+) -> CaptureSession:
+    session = CaptureSession(
+        name=name,
+        storage_label=storage_label,
+        operator_name=operator_name,
+        variety=variety,
+        device_id=device_id,
+    )
+    db.add(session)
+    db.commit()
+    return session
+
+
+def record_pair(
+    db: Session,
+    blobs: BlobStore,
+    *,
+    session_id: UUID,
+    rgb: bytes,
+    nir: bytes,
+    capture_source: str,
+    is_synthetic: bool,
+    held: bool,
+    captured_at: datetime,
+    exposure_us: int | None = None,
+    analogue_gain: float | None = None,
+    illumination: str | None = None,
+) -> ImagePair:
+    """Store both originals, then commit the pair and its outbox row in one transaction.
+
+    The blobs land first, so a crash before the commit leaves an unreferenced blob, never a row
+    without its blob. A held outbox row (``next_attempt_at`` NULL) waits for the operator to
+    submit the session; training pairs, which have no submit step, pass ``held=False``.
+    """
+    # Checked before any blob is written, so a bad call leaves nothing behind.
+    if capture_source not in CAPTURE_SOURCES:
+        raise ValueError(f"capture_source must be one of {CAPTURE_SOURCES}")
+    if db.get(CaptureSession, session_id) is None:
+        raise ValueError(f"unknown capture session {session_id}")
+
+    pair = ImagePair(
+        id=uuid4(),
+        session_id=session_id,
+        capture_source=capture_source,
+        is_synthetic=is_synthetic,
+        rgb_sha256=blobs.put(rgb),
+        nir_sha256=blobs.put(nir),
+        exposure_us=exposure_us,
+        analogue_gain=analogue_gain,
+        illumination=illumination,
+        captured_at=captured_at,
+    )
+    key = f"capture_pair_upload:{pair.id}"
+    # shortcut: the canonical body and what payload_sha256 covers are provisional; align them
+    # with the api-server /v1/edge/sync contract in EDGE-M2-02 #13.
+    payload = json.dumps(
+        {
+            "event_type": "capture_pair_upload",
+            "idempotency_key": key,
+            "image_pair_id": str(pair.id),
+            "run_id": None,
+            "assets": [
+                {"kind": "rgb_original", "sha256": pair.rgb_sha256},
+                {"kind": "nir_original", "sha256": pair.nir_sha256},
+            ],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    db.add_all(
+        [
+            pair,
+            SyncOutbox(
+                idempotency_key=key,
+                payload=payload,
+                payload_sha256=hashlib.sha256(payload.encode()).hexdigest(),
+                next_attempt_at=None if held else datetime.now(UTC),
+                image_pair_id=pair.id,
+            ),
+        ]
+    )
+    db.commit()
+    return pair
