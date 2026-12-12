@@ -59,5 +59,8 @@ def capture_pair(
             provenance=bundle.provenance,
             replaces=replaces,
         )
+        # Load and detach while locked: a discard waiting on the lock may delete the row next.
+        db.refresh(pair)
+        db.expunge(pair)
         others = [p or 0 for pid, p in slots.items() if pid != replaces]
-        return pair, 1 + sum(p < position for p in others)
+        return pair, 1 + sum(p < (position or 0) for p in others)  # 0001 rows have no slot

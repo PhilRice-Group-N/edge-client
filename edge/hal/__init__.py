@@ -39,6 +39,7 @@ class CaptureFailed(Exception):
 class CaptureBackend(ABC):
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._owner: int | None = None  # thread id holding the lock, for grab()
         self._presses: list[datetime] = []
         self._presses_lock = threading.Lock()
 
@@ -47,9 +48,11 @@ class CaptureBackend(ABC):
         """Hold the capture lock. Without ``wait`` a held lock raises ``CaptureBusy`` at once."""
         if not self._lock.acquire(blocking=wait):
             raise CaptureBusy
+        self._owner = threading.get_ident()
         try:
             yield
         finally:
+            self._owner = None
             self._lock.release()
 
     @contextmanager
@@ -60,7 +63,7 @@ class CaptureBackend(ABC):
 
     def grab(self) -> CaptureBundle:
         """Capture now. The caller must already hold ``locked()``."""
-        if not self._lock.locked():
+        if self._owner != threading.get_ident():
             raise RuntimeError("grab() needs the capture lock")
         return self._capture()
 
