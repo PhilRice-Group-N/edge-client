@@ -10,19 +10,19 @@ Skipped unless a local api-server is running with provisioned credentials, for e
 """
 
 import base64
-import hashlib
 import logging
 import os
 import random
 import secrets
 import uuid
 
+import httpx
 import pytest
 from sqlalchemy.orm import Session
 
 from edge import identity
 from edge.storage.models import ImagePair
-from edge.sync.client import Outcome, SyncClient
+from edge.sync.client import SyncClient
 from edge.sync.worker import OutboxWorker
 from tests.sync_support import outbox_row, queue_pair
 
@@ -38,38 +38,46 @@ def env_credential(prefix: str) -> identity.Credential:
     return identity.Credential.parse(device_id, token)
 
 
-def upload(credential: identity.Credential, *, device_id: str | None = None):
-    data = b"edge-it-" + secrets.token_bytes(8)
-    client = SyncClient(
-        URL,
-        device_id=device_id or credential.device_id,
-        device_token=credential.token.get_secret_value(),
-        timeout=10,
-    )
-    try:
-        return client.upload_asset(hashlib.sha256(data).hexdigest(), data)
-    finally:
-        client.close()
+def list_samples(credential: identity.Credential, *, device_id: str | None = None):
+    """GET /v1/edge/samples: device auth and nothing else, so 200 proves the credential works.
+
+    (An asset PUT without ``?role`` is a 422 whether or not auth passed.)
+    """
+    headers = {
+        "X-Device-ID": device_id or credential.device_id,
+        "X-Device-Token": credential.token.get_secret_value(),
+    }
+    return httpx.get(f"{URL}/v1/edge/samples", params={"limit": 1}, headers=headers, timeout=10)
 
 
 def random_token() -> str:
     return base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
 
 
+def assert_device_unauthorized(response: httpx.Response) -> None:
+    assert response.status_code == 401, response.text
+    assert "device_unauthorized" in response.text
+
+
 def test_the_enrolled_credential_authenticates():
-    assert upload(env_credential("")).outcome is not Outcome.UNAUTHORIZED
+    response = list_samples(env_credential(""))
+    assert response.status_code == 200, response.text
+    assert "items" in response.json()
 
 
 def test_a_spoofed_token_is_rejected():
     real = env_credential("")
-    spoofed = identity.Credential.parse(real.device_id, random_token())
-    result = upload(spoofed)
-    assert (result.outcome, result.status_code) == (Outcome.UNAUTHORIZED, 401)
+    assert_device_unauthorized(
+        list_samples(identity.Credential.parse(real.device_id, random_token()))
+    )
 
 
 def test_a_mismatched_device_id_is_rejected():
-    result = upload(env_credential(""), device_id=str(uuid.uuid4()))
-    assert (result.outcome, result.status_code) == (Outcome.UNAUTHORIZED, 401)
+    assert_device_unauthorized(list_samples(env_credential(""), device_id=str(uuid.uuid4())))
+
+
+def test_a_revoked_credential_is_rejected():
+    assert_device_unauthorized(list_samples(env_credential("REVOKED_")))
 
 
 def test_a_revoked_credential_pauses_sync_without_data_loss(storage, caplog):

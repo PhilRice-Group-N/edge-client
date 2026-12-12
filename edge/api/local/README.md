@@ -5,7 +5,9 @@ Credentials are provisioned by the server and enrolled at the device console
 (`python -m edge.identity enroll`, see `edge/identity`); the secret never crosses this API.
 `device.getRegistration` returns the enrolled device once a region is chosen, and
 `device.register` stores the region as a local filter (ADR-007), or returns 409 `invalid` if no
-credential is enrolled. `device.claim` always returns 409 `invalid`. `settings.saveConfig` no
+credential is enrolled; `device.reset` forgets that region but keeps the credential.
+`device.claim` always returns 409 `invalid`. `settings.getConfig` reports the enrolled
+`deviceId` and `deviceSecretSet`. `settings.saveConfig` no
 longer accepts `deviceSecret` (the TypeScript signature drops it). `GET /local/sync/status` adds
 `device`: `unregistered`, `registered` or `unauthorized` (the server refused the credential and
 sync is paused with every entry kept). The served schema carries `info.version` `0.3.0`.

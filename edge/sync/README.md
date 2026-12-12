@@ -55,8 +55,7 @@ up at the worker's next idle poll (30 s).
   or corrupt local blob sets `failed`. Both stop retries and keep the server's body in
   `server_response` for operator review. Releasing them is an operator action that does not
   exist yet.
-- **Transient by default.** Timeouts, network errors, `5xx`, `401`/`403` (credentials are
-  EDGE-M2-01), unverified `200`s and a local blob that cannot be read right now (e.g. locked
+- **Transient by default.** Timeouts, network errors, `5xx`, unverified `200`s and a local blob that cannot be read right now (e.g. locked
   by a scanner) keep the row `pending` with `last_error`.
 - **Backoff.** Exponential with equal jitter: attempt *n* waits between *c*/2 and *c*, where
   *c* = min(cap, base·2ⁿ⁻¹).

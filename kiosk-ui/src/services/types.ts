@@ -38,7 +38,7 @@ export interface EdgeServices {
     getTheme(): Theme
     setTheme(t: Theme): void
     getConfig(): Promise<EdgeConfig>
-    saveConfig(c: Partial<EdgeConfig>): Promise<void>
+    saveConfig(c: Partial<Omit<EdgeConfig, 'deviceSecretSet'>>): Promise<void>
     localStats(): Promise<{ pairsOnDisk: number }>
   }
 }

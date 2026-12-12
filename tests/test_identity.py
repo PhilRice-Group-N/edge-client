@@ -79,6 +79,13 @@ def test_refuses_a_credential_file_others_can_read(tmp_path):
         identity.load(tmp_path)
 
 
+@pytest.mark.skipif(not identity.POSIX, reason="POSIX file modes")
+def test_save_tightens_an_existing_loose_directory(tmp_path):
+    identity.credential_path(tmp_path).parent.mkdir(mode=0o755)
+    path = identity.save(tmp_path, identity.Credential.parse(DEVICE_ID, VECTOR["token"]))
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
 def test_a_corrupt_file_errors_without_echoing_its_contents(tmp_path):
     path = identity.credential_path(tmp_path)
     path.parent.mkdir()
@@ -114,3 +121,9 @@ def test_region_filter_is_stored_apart_from_the_credential(tmp_path):
     identity.save_region(tmp_path, "region-3")
     assert identity.load_region(tmp_path) == "region-3"
     assert not identity.credential_path(tmp_path).exists()
+    for corrupt in ('{"region_', "[]", '{"region_id": 3}', "{}"):
+        identity.region_path(tmp_path).write_text(corrupt)
+        assert identity.load_region(tmp_path) is None
+    identity.clear_region(tmp_path)
+    identity.clear_region(tmp_path)  # idempotent
+    assert not identity.region_path(tmp_path).exists()

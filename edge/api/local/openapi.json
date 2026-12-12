@@ -1052,6 +1052,7 @@
     },
     "/local/device/registration": {
       "delete": {
+        "description": "Forgets the region filter. The credential stays: clear it at the console.",
         "operationId": "device_reset",
         "responses": {
           "204": {
@@ -1795,6 +1796,7 @@
     },
     "/local/settings/config": {
       "get": {
+        "description": "`deviceId` and `deviceSecretSet` reflect the enrolled credential (#12); the other fields are synthetic fixtures.",
         "operationId": "settings_getConfig",
         "responses": {
           "200": {

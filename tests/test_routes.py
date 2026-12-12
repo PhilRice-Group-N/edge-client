@@ -214,6 +214,21 @@ def test_registration_is_the_enrolled_device_with_its_region_filter(client):
     assert device["regionId"] == "region-3"
     assert client.get("/local/device/registration").json() == {"device": device}
 
+    assert client.delete("/local/device/registration").status_code == 204
+    assert client.get("/local/device/registration").json() == {"device": None}  # region forgotten
+    assert client.get("/local/sync/status").json()["device"] == "registered"  # credential kept
+
+
+def test_config_reflects_the_enrolled_credential(client):
+    config = client.get("/local/settings/config").json()
+    assert (config["deviceId"], config["deviceSecretSet"]) == (DEFAULT_DEVICE_ID, True)
+
+
+def test_a_corrupt_region_file_asks_for_the_region_again(client):
+    region = client.app.state.settings.data_dir / "identity" / "region.json"
+    region.write_text('{"region_')  # e.g. truncated
+    assert client.get("/local/device/registration").json() == {"device": None}
+
 
 def test_register_without_an_enrolled_credential_points_to_the_console(tmp_path):
     app = create_app(Settings(kiosk_dist_dir=tmp_path / "missing", data_dir=tmp_path / "data"))
@@ -223,6 +238,7 @@ def test_register_without_an_enrolled_credential_points_to_the_console(tmp_path)
         assert "python -m edge.identity enroll" in response.json()["error"]["message"]
         assert client.get("/local/device/registration").json() == {"device": None}
         assert client.get("/local/sync/status").json()["device"] == "unregistered"
+        assert client.get("/local/settings/config").json()["deviceSecretSet"] is False
 
 
 def test_claim_is_refused_and_create_trims(client):

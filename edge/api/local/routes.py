@@ -73,7 +73,7 @@ def device_state(request: Request) -> str:
     worker = request.app.state.sync_worker
     if worker is not None and worker.unauthorized:
         return "unauthorized"
-    return "registered" if getattr(request.app.state, "credential", None) else "unregistered"
+    return "registered" if request.app.state.credential else "unregistered"
 
 
 def as_uuid(value: str | None) -> UUID | None:
@@ -156,7 +156,7 @@ def sync_status(request: Request, db: DbDep) -> dict:
 )
 def get_registration(request: Request, response: Response):
     response.headers.update(FIXTURE_HEADER)
-    credential = getattr(request.app.state, "credential", None)
+    credential = request.app.state.credential
     region_id = identity.load_region(request.app.state.settings.data_dir)
     if credential is None or region_id is None:
         return {"device": None}
@@ -191,7 +191,7 @@ def list_regions(response: Response):
 def register(body: s.RegisterRequest, request: Request, response: Response):
     if body.region_id not in {r["id"] for r in payload("device_listRegions")}:
         raise LocalApiError(422, Code.INVALID, "Unknown region")
-    credential = getattr(request.app.state, "credential", None)
+    credential = request.app.state.credential
     if credential is None:
         raise LocalApiError(409, Code.INVALID, NOT_ENROLLED)
     identity.save_region(request.app.state.settings.data_dir, body.region_id)
@@ -219,8 +219,11 @@ def claim(body: s.ClaimRequest):
     status_code=204,
     operation_id="device_reset",
     openapi_extra={"x-edge-services": "device.reset"},
+    description="Forgets the region filter. The credential stays: clear it at the console.",
 )
-def reset(response: Response):
+def reset(request: Request, response: Response):
+    # Forgets the region filter only; the credential is cleared at the console (#12).
+    identity.clear_region(request.app.state.settings.data_dir)
     response.headers.update(FIXTURE_HEADER)
 
 
@@ -415,10 +418,18 @@ def training_stats(db: DbDep):
     operation_id="settings_getConfig",
     openapi_extra={"x-edge-services": "settings.getConfig"},
     responses=error_docs((503, Code.UNREACHABLE)),
+    description=(
+        "`deviceId` and `deviceSecretSet` reflect the enrolled credential (#12); the other "
+        "fields are synthetic fixtures."
+    ),
 )
-def get_config(response: Response):
+def get_config(request: Request, response: Response):
     response.headers.update(FIXTURE_HEADER)
-    return payload("settings_getConfig")
+    credential = request.app.state.credential
+    config = payload("settings_getConfig")
+    if credential is not None:
+        config["deviceId"] = credential.device_id
+    return config | {"deviceSecretSet": credential is not None}
 
 
 @router.patch(

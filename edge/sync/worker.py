@@ -117,6 +117,9 @@ class OutboxWorker:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
+            if self.unauthorized:  # paused rows stay due: polling for them would spin
+                self._stop.wait()
+                break
             try:
                 if self.run_once():
                     continue

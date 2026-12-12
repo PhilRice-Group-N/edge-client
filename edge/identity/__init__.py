@@ -73,11 +73,11 @@ def load(data_dir: Path) -> Credential | None:
         raise ValueError(f"{path} is not a valid device credential; enroll again") from None
 
 
-def save(data_dir: Path, credential: Credential) -> Path:
-    """Replace the stored credential atomically (temp file, fsync, rename)."""
-    path = credential_path(data_dir)
+def _write_atomic(path: Path, document: dict) -> None:
+    """Write JSON as 0600 in a 0700 directory: temp file, fsync, rename, fsync the directory."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    document = {"device_id": credential.device_id, "token": credential.token.get_secret_value()}
+    if POSIX:
+        os.chmod(path.parent, 0o700)  # mkdir leaves an existing, looser directory as it was
     tmp = path.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -92,6 +92,14 @@ def save(data_dir: Path, credential: Credential) -> Path:
             os.fsync(dir_fd)
         finally:
             os.close(dir_fd)
+
+
+def save(data_dir: Path, credential: Credential) -> Path:
+    """Replace the stored credential atomically."""
+    path = credential_path(data_dir)
+    _write_atomic(
+        path, {"device_id": credential.device_id, "token": credential.token.get_secret_value()}
+    )
     return path
 
 
@@ -100,19 +108,23 @@ def region_path(data_dir: Path) -> Path:
 
 
 def load_region(data_dir: Path) -> str | None:
-    """The kiosk's region filter (ADR-007: a filter only, not part of the device credential)."""
+    """The kiosk's region filter (ADR-007: a filter only, not part of the device credential).
+
+    None if unset or unreadable: the kiosk then asks for the region again.
+    """
     try:
-        return json.loads(region_path(data_dir).read_text(encoding="utf-8"))["region_id"]
-    except FileNotFoundError:
+        region_id = json.loads(region_path(data_dir).read_text(encoding="utf-8"))["region_id"]
+    except (OSError, ValueError, KeyError, TypeError):
         return None
+    return region_id if isinstance(region_id, str) else None
 
 
 def save_region(data_dir: Path, region_id: str) -> None:
-    path = region_path(data_dir)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"region_id": region_id}), encoding="utf-8")
-    os.replace(tmp, path)
+    _write_atomic(region_path(data_dir), {"region_id": region_id})
+
+
+def clear_region(data_dir: Path) -> None:
+    region_path(data_dir).unlink(missing_ok=True)
 
 
 def clear(data_dir: Path) -> bool:

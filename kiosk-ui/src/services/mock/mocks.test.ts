@@ -177,10 +177,10 @@ describe('submission, training, settings', () => {
     s.settings.setTheme('light')
     expect(make().settings.getTheme()).toBe('light')
     expect(await code(s.settings.saveConfig({ apiBaseUrl: 'http://x' }))).toBe('save_failed')
-    await s.settings.saveConfig({ apiBaseUrl: 'http://x', deviceSecretSet: false })
+    await s.settings.saveConfig({ apiBaseUrl: 'http://x' })
     const c = await s.settings.getConfig()
     expect(c.apiBaseUrl).toBe('http://x')
-    expect(c.deviceSecretSet).toBe(true) // only the console enrollment changes it
+    expect(c.deviceSecretSet).toBe(true)
   })
   it('settings getConfig reflects the claimed device ID', async () => {
     const s = make()

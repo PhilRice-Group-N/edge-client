@@ -26,7 +26,7 @@ export function createSettings(sc: Scenario): EdgeServices['settings'] {
       await delay(DELAYS.submitStep)
       if (fail()) throw new ServiceError('save_failed')
       // The device secret is enrolled at the edge console, never through the kiosk (#12).
-      config = { ...config, ...c, deviceSecretSet: config.deviceSecretSet }
+      config = { ...config, ...c }
     },
     async localStats() {
       let n = 2
