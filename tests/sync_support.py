@@ -17,7 +17,9 @@ DEVICE_ID = DEFAULT_DEVICE_ID
 
 class FakeClock:
     def __init__(self) -> None:
-        self.now = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
+        # A minute ahead of the wall clock: rows queued with the real time are due at once. A fixed
+        # date stopped working the moment real time passed it.
+        self.now = datetime.now(UTC) + timedelta(minutes=1)
 
     def __call__(self) -> datetime:
         return self.now
