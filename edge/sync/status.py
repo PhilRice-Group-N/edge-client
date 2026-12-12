@@ -22,7 +22,7 @@ def queue_status(db: Session) -> dict:
         else_=SyncOutbox.status,
     )
     counts = {"held": 0, "queued": 0, "acknowledged": 0, "quarantined_conflict": 0, "failed": 0}
-    counts |= dict(db.execute(select(state, func.count()).group_by(state)).tuples().all())
+    counts |= {name: n for name, n in db.execute(select(state, func.count()).group_by(state))}
     halted = db.scalars(
         select(SyncOutbox)
         .where(SyncOutbox.status.in_(("quarantined_conflict", "failed")))
