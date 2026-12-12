@@ -8,11 +8,20 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, MetaData, TypeDecorator
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    TypeDecorator,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 CAPTURE_SOURCES = ("dataset_replay", "legacy_rpi_noir", "pi5_conveyor_v2")
-OUTBOX_STATUSES = ("pending", "acknowledged", "quarantined_conflict")
+# failed: the server rejected the request as invalid (400/422); retries stop until an operator acts.
+OUTBOX_STATUSES = ("pending", "acknowledged", "quarantined_conflict", "failed")
 
 
 def _now() -> datetime:
@@ -101,6 +110,7 @@ class SyncOutbox(Base):
     __table_args__ = (
         CheckConstraint(_one_of("status", OUTBOX_STATUSES), name="status"),
         CheckConstraint(_hex64("payload_sha256"), name="payload_sha256"),
+        Index("ix_sync_outbox_due", "status", "next_attempt_at"),  # the worker's pick query
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -108,7 +118,11 @@ class SyncOutbox(Base):
     payload: Mapped[str]  # the exact body every retry sends, so payload_sha256 never drifts
     payload_sha256: Mapped[str]
     status: Mapped[str] = mapped_column(default="pending")
-    retry_count: Mapped[int] = mapped_column(default=0)
+    retry_count: Mapped[int] = mapped_column(default=0)  # attempts started, committed before I/O
     next_attempt_at: Mapped[datetime | None]  # NULL = held until the operator submits
     image_pair_id: Mapped[UUID] = mapped_column(ForeignKey("image_pairs.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(default=_now)
+    last_attempt_at: Mapped[datetime | None]
+    last_error: Mapped[str | None]
+    server_response: Mapped[str | None]  # body of a 409 or 422, kept for operator review
+    acknowledged_at: Mapped[datetime | None]
