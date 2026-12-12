@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { ServiceError, type ServiceErrorCode } from '@/services/types'
+import { ServiceError, type ServiceErrorCode, type SyncStatus } from '@/services/types'
 
 export const cn = (...v: ClassValue[]) => twMerge(clsx(v))
 
@@ -23,4 +23,14 @@ export const ERROR_TEXT: Record<ServiceErrorCode, string> = {
   submit_failed: 'Could not queue the session.',
   save_failed: 'Save failed: check app permissions',
   invalid: 'Invalid input',
+}
+
+/** The real outbox queue (GET /local/sync/status): what is waiting, what the server has acknowledged. */
+export const queueText = (q: SyncStatus | null) => {
+  if (!q) return '—'
+  if (q.device === 'unauthorized') return 'Paused: enroll the device again'
+  const { held, queued, acknowledged, quarantinedConflict, failed } = q.counts
+  const review = quarantinedConflict + failed
+  const parts = [`${queued} queued`, `${acknowledged} sent`, held ? `${held} in open sessions` : '', review ? `${review} need review` : '']
+  return parts.filter(Boolean).join(' · ') + (q.sync === 'disabled' ? ' (sync off)' : '')
 }
