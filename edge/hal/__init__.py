@@ -58,6 +58,12 @@ class CaptureBackend(ABC):
         with self.locked():
             yield self._capture()
 
+    def grab(self) -> CaptureBundle:
+        """Capture now. The caller must already hold ``locked()``."""
+        if not self._lock.locked():
+            raise RuntimeError("grab() needs the capture lock")
+        return self._capture()
+
     @abstractmethod
     def _capture(self) -> CaptureBundle: ...
 

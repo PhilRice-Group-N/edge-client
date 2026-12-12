@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from edge.storage.blobs import BlobStore
@@ -129,7 +129,12 @@ def record_pair(
 def delete_pair_rows(db: Session, pair_id: UUID) -> None:
     """Delete a pair and its outbox rows without committing. Its blobs stay on disk.
 
-    Only call it for pairs whose outbox rows are still held (unsubmitted).
+    Refuses a pair with an outbox row already released for sync: that data must reach the server.
     """
+    released = select(SyncOutbox.id).where(
+        SyncOutbox.image_pair_id == pair_id, SyncOutbox.next_attempt_at.is_not(None)
+    )
+    if db.scalar(released.limit(1)) is not None:
+        raise ValueError(f"pair {pair_id} is already queued for sync")
     db.execute(delete(SyncOutbox).where(SyncOutbox.image_pair_id == pair_id))
     db.execute(delete(ImagePair).where(ImagePair.id == pair_id))

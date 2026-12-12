@@ -29,12 +29,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # Opened at startup, not in the factory, so the OpenAPI snapshot tool touches no data.
-        app.state.engine, app.state.blobs = open_storage(settings.data_dir)
+        # Backend first: a bad replay manifest then fails before any engine exists to leak.
         app.state.backend = (
             DatasetReplayBackend(settings.replay_manifest)
             if settings.capture_backend == "replay"
             else SimulatedBackend()
         )
+        app.state.engine, app.state.blobs = open_storage(settings.data_dir)
         try:
             yield
         finally:

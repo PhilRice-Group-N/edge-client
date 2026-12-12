@@ -83,10 +83,6 @@ def session_dto(db: Db, session: CaptureSession) -> s.Session:
     )
 
 
-def index_of(db: Db, pair: ImagePair) -> int:
-    return 1 + [p.id for p in sessions.pairs(db, pair.session_id)].index(pair.id)
-
-
 @router.get("/health", response_model=s.Health, operation_id="local_health")
 def health(request: Request) -> dict:
     from edge.api.local import LOCAL_API_VERSION
@@ -195,7 +191,9 @@ def capture_pair(
     replace = as_uuid(body.replace_pair_id) if body else None
     state = request.app.state
     try:
-        pair = capture_into(db, state.blobs, state.backend, session_id, replace_pair_id=replace)
+        pair, index = capture_into(
+            db, state.blobs, state.backend, session_id, replace_pair_id=replace
+        )
     except SessionNotFound:
         raise LocalApiError(404, Code.NOT_FOUND, "Session not found") from None
     except SessionClosed:
@@ -205,7 +203,7 @@ def capture_pair(
     except CaptureFailed:
         logger.exception("Capture failed")
         raise LocalApiError(503, Code.UNREACHABLE, "Capture source failed") from None
-    return pair_dto(pair, index_of(db, pair))
+    return pair_dto(pair, index)
 
 
 @router.get(
@@ -324,12 +322,14 @@ def submit(request: Request, db: DbDep, sessionId: str = Path(pattern=IDENTIFIER
 def training_capture(request: Request, db: DbDep):
     state = request.app.state
     try:
-        pair = capture_into(db, state.blobs, state.backend, TRAINING_SESSION_ID, training=True)
+        pair, index = capture_into(
+            db, state.blobs, state.backend, TRAINING_SESSION_ID, training=True
+        )
     except (CaptureBusy, CaptureFailed):
         # v0.1.0 documents only capture_timeout here; the kiosk already retries on it.
         logger.warning("Training capture did not complete", exc_info=True)
         raise LocalApiError(504, Code.CAPTURE_TIMEOUT, "Capture did not complete") from None
-    return pair_dto(pair, index_of(db, pair))
+    return pair_dto(pair, index)
 
 
 @router.get(

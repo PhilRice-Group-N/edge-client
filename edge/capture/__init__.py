@@ -20,26 +20,29 @@ def capture_pair(
     *,
     replace_pair_id: UUID | None = None,
     training: bool = False,
-) -> ImagePair:
+) -> tuple[ImagePair, int]:
     """Store a new pair in the session, or retake ``replace_pair_id`` in its slot.
 
     Raises ``CaptureBusy`` while another capture runs, and the ``edge.sessions`` errors for an
     unknown or submitted session. Training pairs are queued for sync at once; session pairs are
-    held until the session is submitted.
+    held until the session is submitted. Returns the pair and its 1-based index, both read under
+    the lock, so a discard waiting on the lock cannot delete the pair before the caller sees it.
     """
-    with backend.capture() as bundle:
-        # Checked under the lock, so a submit or discard cannot slip in before the pair is stored.
+    with backend.locked():
+        # Checked before the camera fires: a rejected request must not consume a capture.
         if training:
             sessions.training_session(db)
+            replace_pair_id = None  # training pairs are queued at once and never retaken
         else:
             sessions.get_open(db, session_id)
+        bundle = backend.grab()
         query = select(ImagePair.id, ImagePair.position).where(ImagePair.session_id == session_id)
         slots = dict(db.execute(query).all())
         if replace_pair_id in slots:
             replaces, position = replace_pair_id, slots[replace_pair_id]
         else:
             replaces, position = None, max((p or 0 for p in slots.values()), default=0) + 1
-        return record_pair(
+        pair = record_pair(
             db,
             blobs,
             session_id=session_id,
@@ -56,3 +59,5 @@ def capture_pair(
             provenance=bundle.provenance,
             replaces=replaces,
         )
+        others = [p or 0 for pid, p in slots.items() if pid != replaces]
+        return pair, 1 + sum(p < position for p in others)
