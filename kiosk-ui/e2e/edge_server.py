@@ -4,7 +4,8 @@ Run by playwright.config.ts when E2E_MODE=http. Everything lives in a fresh temp
 a credential enrolled as the mock's demo device, a synthetic replay manifest and the fake
 ``/v1/edge`` server. Two routes exist only in this test app, never in the edge service or its
 contract: ``POST /__e2e/reset`` empties local storage between tests and ``POST /__e2e/press``
-presses the simulated capture button.
+presses the simulated capture button. Also test-only: new sessions are filed under a synthetic
+sample, and training pairs under the same one (``training_sample_id``), so their pairs can sync.
 """
 
 import argparse
@@ -12,10 +13,11 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from uuid import UUID
 
 import uvicorn
 from fastapi.routing import APIRoute
-from sqlalchemy import delete
+from sqlalchemy import delete, event
 from sqlalchemy.orm import Session as Db
 
 from edge import identity
@@ -27,6 +29,14 @@ from edge.sync.fake_server import DEFAULT_TOKEN, FakeSyncServer
 
 # DEMO_DEVICE_ID in src/services/mock/fixtures.ts, so the specs see the same device in both modes.
 DEVICE_ID = "6d6d7340-0786-4438-afae-0c85246df650"
+# Synthetic; the fake server has no sample registry. The kiosk has no sample picker yet (OD-16,
+# #13), so without this every kiosk session's pairs would fail at sync instead of being sent.
+SAMPLE_ID = UUID("5a3b1e00-0000-4000-8000-0000000000e2")
+
+
+@event.listens_for(CaptureSession, "before_insert")
+def file_under_the_e2e_sample(_mapper, _connection, session: CaptureSession) -> None:
+    session.sample_id = session.sample_id or SAMPLE_ID
 
 
 def start_fake_sync(db: Path) -> str:
@@ -61,6 +71,7 @@ def main() -> None:
         sync_url=start_fake_sync(root / "fake-sync.sqlite3"),
         sync_backoff_base_seconds=0.2,
         sync_backoff_cap_seconds=1,
+        training_sample_id=SAMPLE_ID,
     )
     app = create_app(settings)
 
