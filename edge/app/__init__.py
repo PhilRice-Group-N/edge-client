@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from edge.api.local import LOCAL_API_VERSION, make_router
+from edge.api.local import ACCEPTED_API_VERSION, LOCAL_API_VERSION, make_router
 from edge.api.local.errors import (
     LocalApiError,
     http_error_handler,
@@ -21,6 +21,24 @@ from edge.hal.replay import DatasetReplayBackend
 from edge.hal.simulated import SimulatedBackend
 from edge.settings import Settings
 from edge.storage import open_storage
+from edge.sync.client import SyncClient
+from edge.sync.worker import Backoff, OutboxWorker
+
+REAL_DATA_PATHS = {"/local/health", "/local/sync/status"}
+
+
+def make_worker(settings: Settings, engine, blobs) -> OutboxWorker | None:
+    """The outbox worker, or None while no sync URL is configured (entries stay queued)."""
+    if settings.sync_url is None:
+        return None
+    client = SyncClient(
+        settings.sync_url,
+        device_id=settings.sync_device_id,
+        device_token=settings.sync_device_token.get_secret_value(),
+        timeout=settings.sync_timeout_seconds,
+    )
+    backoff = Backoff(settings.sync_backoff_base_seconds, settings.sync_backoff_cap_seconds)
+    return OutboxWorker(engine, blobs, client, backoff=backoff)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -36,9 +54,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else SimulatedBackend()
         )
         app.state.engine, app.state.blobs = open_storage(settings.data_dir)
+        worker = app.state.sync_worker = make_worker(settings, app.state.engine, app.state.blobs)
+        if worker is not None:
+            worker.start()
         try:
             yield
         finally:
+            if worker is not None:
+                worker.stop()
+                worker.client.close()
             app.state.engine.dispose()
 
     app = FastAPI(
@@ -46,11 +70,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="GrainVision local edge API",
         version=LOCAL_API_VERSION,
         description=(
-            "Accepted /local contract v0.1.0 (Project Owner decision with an owner exception "
-            "for Shared Edge and kiosk-ui agreement). Sessions, pairs and training captures "
+            f"Proposed /local contract v{LOCAL_API_VERSION}: the accepted v{ACCEPTED_API_VERSION} "
+            "(Project Owner decision with an owner exception for Shared Edge and kiosk-ui "
+            "agreement) plus GET /local/sync/status. Sessions, pairs and training captures "
             "persist locally from a synthetic simulated or dataset-replay capture backend; "
-            "device and settings operations return synthetic fixtures. There is no hardware "
-            "capture, QC, inference or sync."
+            "device and settings operations return synthetic fixtures. Submitted pairs are "
+            "queued for sync, which the outbox worker uploads when a sync URL is configured. "
+            "There is no hardware capture, QC or inference."
         ),
         docs_url=None,
         redoc_url=None,
@@ -66,7 +92,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def fixture_header(request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith("/local/") and request.url.path != "/local/health":
+        path = request.url.path
+        if path.startswith("/local/") and path not in REAL_DATA_PATHS:
             response.headers["X-GrainVision-Fixture"] = "synthetic"
         return response
 
@@ -76,7 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def contract_openapi():
         schema = original_openapi()
-        schema["info"]["x-contract-status"] = "accepted"
+        schema["info"]["x-contract-status"] = "proposed"
+        schema["info"]["x-accepted-version"] = ACCEPTED_API_VERSION
         for path in schema["paths"].values():
             for operation in path.values():
                 if "x-edge-services" not in operation:

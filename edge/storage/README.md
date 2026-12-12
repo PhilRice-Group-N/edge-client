@@ -1,10 +1,11 @@
 # `edge/storage`: local persistence (EDGE-M1-02 #5)
 
 SQLAlchemy 2 + Alembic on SQLite WAL, a SHA-256 content-addressed blob store, and the
-`sync_outbox` table (ADR-2). The `/local` session, pair and training routes use it (#6), and
-#8 builds the outbox worker on it. Migration 0002 adds `capture_sessions.submitted_at`,
-`image_pairs.position` (a retake keeps its slot) and `image_pairs.provenance` (replay keeps the
-original capture record under `original` and its own metadata under `replay`).
+`sync_outbox` table (ADR-2). The `/local` session, pair and training routes use it (#6), and the
+outbox worker (`edge/sync`, #8) and `GET /local/sync/status` read it. Migration 0002 adds
+`capture_sessions.submitted_at`, `image_pairs.position` (a retake keeps its slot) and
+`image_pairs.provenance` (replay keeps the original capture record under `original` and its own
+metadata under `replay`). Migration 0003 adds the outbox worker state.
 
 **The schema is proposed.** It is edge-owned but must stay aligned with the contracts ERD, so it
 needs Shared Edge approval before it is final.
@@ -33,15 +34,17 @@ interrupted blob writes. Call it once, before any writer runs.
   every writer must set.
 - **Held outbox rows.** `next_attempt_at` NULL means held: the pair waits until the operator
   submits the session, so pairs deleted or retaken during review are never uploaded. Training
-  pairs pass `held=False`. The worker (#8) picks only `pending` rows with
+  pairs pass `held=False`. The worker (`edge/sync`) picks only `pending` rows with
   `next_attempt_at <= now`.
+- **Outbox statuses.** `pending`, `acknowledged`, `quarantined_conflict` (409) and `failed`
+  (400/422 or a missing or corrupt local blob; migration 0003). The last two halt retries; `server_response`
+  keeps the server's body for operator review. See `edge/sync/README.md`.
 - **Stable payload.** Each outbox row stores the exact JSON body, and `payload_sha256` hashes
   those bytes, so every retry sends an identical request. The body's canonical form is
   provisional until the api-server contract is aligned in EDGE-M2-02 #13.
 
-Not here: the sync transport, retention and cleanup (local data is never deleted before a
-verified acknowledgement), a `failed` outbox status (#8 adds it with a migration), and the
-DEVICES, ASSETS, JOB_QUEUE and run tables.
+Not here: the sync transport (`edge/sync`), retention and cleanup (local data is never deleted
+before a verified acknowledgement), and the DEVICES, ASSETS, JOB_QUEUE and run tables.
 
 ## Integrity check
 

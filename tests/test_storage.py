@@ -35,7 +35,7 @@ def test_fresh_database_migrates_to_the_models(storage):
     engine, _ = storage
     with engine.connect() as connection:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
     assert {"capture_sessions", "image_pairs", "sync_outbox"} <= set(
         inspect(engine).get_table_names()
     )

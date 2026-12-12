@@ -274,7 +274,7 @@
             "type": "string"
           },
           "contractStatus": {
-            "const": "accepted",
+            "const": "proposed",
             "title": "Contractstatus",
             "type": "string"
           },
@@ -543,6 +543,204 @@
         "title": "SubmitResult",
         "type": "object"
       },
+      "SyncAttention": {
+        "properties": {
+          "idempotencyKey": {
+            "title": "Idempotencykey",
+            "type": "string"
+          },
+          "imagePairId": {
+            "format": "uuid",
+            "title": "Imagepairid",
+            "type": "string"
+          },
+          "lastAttemptAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastattemptat"
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lasterror"
+          },
+          "retryCount": {
+            "minimum": 0.0,
+            "title": "Retrycount",
+            "type": "integer"
+          },
+          "serverResponse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serverresponse"
+          },
+          "status": {
+            "enum": [
+              "quarantined_conflict",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "idempotencyKey",
+          "imagePairId",
+          "status",
+          "retryCount",
+          "lastError",
+          "serverResponse",
+          "lastAttemptAt"
+        ],
+        "title": "SyncAttention",
+        "type": "object"
+      },
+      "SyncCounts": {
+        "properties": {
+          "acknowledged": {
+            "description": "Durably committed by the server",
+            "minimum": 0.0,
+            "title": "Acknowledged",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Rejected as invalid: halted for operator review",
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "held": {
+            "description": "Waiting for the operator to submit the session",
+            "minimum": 0.0,
+            "title": "Held",
+            "type": "integer"
+          },
+          "quarantinedConflict": {
+            "description": "409: halted for operator review",
+            "minimum": 0.0,
+            "title": "Quarantinedconflict",
+            "type": "integer"
+          },
+          "queued": {
+            "description": "Submitted and waiting to upload",
+            "minimum": 0.0,
+            "title": "Queued",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "held",
+          "queued",
+          "acknowledged",
+          "quarantinedConflict",
+          "failed"
+        ],
+        "title": "SyncCounts",
+        "type": "object"
+      },
+      "SyncStatus": {
+        "properties": {
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/SyncAttention"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "connection": {
+            "enum": [
+              "unknown",
+              "online",
+              "offline"
+            ],
+            "title": "Connection",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SyncCounts"
+          },
+          "inference": {
+            "const": "none",
+            "description": "The edge never claims inference; results come from the server later",
+            "title": "Inference",
+            "type": "string"
+          },
+          "lastAcknowledgedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastacknowledgedat"
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lasterror"
+          },
+          "nextAttemptAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextattemptat"
+          },
+          "sync": {
+            "enum": [
+              "disabled",
+              "enabled"
+            ],
+            "title": "Sync",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sync",
+          "connection",
+          "inference",
+          "counts",
+          "lastAcknowledgedAt",
+          "nextAttemptAt",
+          "lastError",
+          "attention"
+        ],
+        "title": "SyncStatus",
+        "type": "object"
+      },
       "TrainingStats": {
         "properties": {
           "captured": {
@@ -619,10 +817,11 @@
     }
   },
   "info": {
-    "description": "Accepted /local contract v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement). Sessions, pairs and training captures persist locally from a synthetic simulated or dataset-replay capture backend; device and settings operations return synthetic fixtures. There is no hardware capture, QC, inference or sync.",
+    "description": "Proposed /local contract v0.2.0: the accepted v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement) plus GET /local/sync/status. Sessions, pairs and training captures persist locally from a synthetic simulated or dataset-replay capture backend; device and settings operations return synthetic fixtures. Submitted pairs are queued for sync, which the outbox worker uploads when a sync URL is configured. There is no hardware capture, QC or inference.",
     "title": "GrainVision local edge API",
-    "version": "0.1.0",
-    "x-contract-status": "accepted"
+    "version": "0.2.0",
+    "x-accepted-version": "0.1.0",
+    "x-contract-status": "proposed"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1722,6 +1921,25 @@
         },
         "summary": "Local Stats",
         "x-edge-services": "settings.localStats"
+      }
+    },
+    "/local/sync/status": {
+      "get": {
+        "description": "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, queued for sync, acknowledged or halted for review. It never reports inference.",
+        "operationId": "local_syncStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sync Status"
       }
     },
     "/local/training/pairs": {

@@ -1,17 +1,25 @@
-# `/local` contract v0.1.0 (accepted)
+# `/local` contract v0.1.0 (accepted), v0.2.0 (proposed)
+
+**v0.2.0 (proposed, EDGE-M1-05 #8)** adds one supporting route, `GET /local/sync/status`, which
+reports the real outbox state (see `edge/sync/README.md`). It sits outside the `EdgeServices`
+mapping, so the 18 methods below are unchanged; the kiosk method lands with #9. The served schema
+now carries `info.version` `0.2.0` with `x-contract-status: proposed` and `x-accepted-version:
+0.1.0`, and health reports `contractStatus: proposed`, until an owner decision covers it. The
+rest of this page describes the accepted v0.1.0.
 
 The Project Owner accepted this contract on 2026-12-07 ([decision record](https://github.com/PhilRice-Group-N/edge-client/pull/21#issuecomment-7461403948)).
 It was accepted under an explicit owner exception: the Shared Edge and kiosk-ui reviewer
 agreement that #4 requires was requested and not received, and is waived for v0.1.0. Any change
 needs a new contract version. The button-event transport stays provisional: #9 chooses between
 polling and SSE, and SSE would require a contract revision. The paths are
-unversioned `/local/...`; `info.version` carries `0.1.0`. Since EDGE-M1-03 #6, sessions, pairs,
+unversioned `/local/...`; `info.version` carried `0.1.0`. Since EDGE-M1-03 #6, sessions, pairs,
 training captures, media and local stats persist in local storage (`edge/storage`) and come from
 the capture backend (`edge/hal`): `GV_EDGE_CAPTURE_BACKEND=simulated` (default) or `replay`
 (Mode A, `GV_EDGE_REPLAY_MANIFEST`). Every pair is still synthetic: v0.1.0 can only say
-`source: "synthetic"`, so replaying genuine pairs needs contract v0.2.0 and the owner's usage
-rights. Device and settings operations still return fixtures and discard input. There is no
-hardware capture, QC, inference, sync, or device-secret storage.
+`source: "synthetic"`, so replaying genuine pairs needs a later contract revision and the owner's
+usage rights. Device and settings operations still return fixtures and discard input. There is
+no hardware capture, QC, inference, or device-secret storage; submitted pairs are queued for the
+outbox worker (`edge/sync`, #8).
 
 The response body is the resolved TypeScript method value. Void methods return 204 without a
 body. `device.getRegistration` wraps its nullable value as `{device: null}`. Every operation

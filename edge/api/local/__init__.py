@@ -1,10 +1,11 @@
-"""Local contract v0.1.0 (accepted)."""
+"""Local contract v0.2.0 (proposed): accepted v0.1.0 plus ``GET /local/sync/status`` (#8)."""
 
 from fastapi import APIRouter
 
 from edge.api.local.routes import router as routes_router
 
-LOCAL_API_VERSION = "0.1.0"
+LOCAL_API_VERSION = "0.2.0"
+ACCEPTED_API_VERSION = "0.1.0"  # the last version with an owner decision
 
 
 def make_router() -> APIRouter:

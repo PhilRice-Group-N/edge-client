@@ -1,4 +1,4 @@
-"""The accepted local contract v0.1.0.
+"""Local contract v0.2.0 (proposed): the accepted v0.1.0 plus the sync queue status (#8).
 
 Sessions, pairs, training, media and local stats use local storage and the capture backend
 (EDGE-M1-03 #6). Device and settings operations still return synthetic fixtures.
@@ -25,6 +25,7 @@ from edge.capture import capture_pair as capture_into
 from edge.hal import CaptureBusy, CaptureFailed
 from edge.sessions import TRAINING_SESSION_ID, SessionClosed, SessionNotFound
 from edge.storage.models import CaptureSession, ImagePair
+from edge.sync.status import queue_status
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -43,6 +44,13 @@ def get_db(request: Request) -> Iterator[Db]:
 
 
 DbDep = Annotated[Db, Depends(get_db)]
+
+
+def wake_sync(request: Request) -> None:
+    """Let the outbox worker look for due entries now (a no-op while sync is disabled)."""
+    worker = request.app.state.sync_worker
+    if worker is not None:
+        worker.wake()
 
 
 def synthetic(operation_id: str, **changes):
@@ -93,10 +101,30 @@ def health(request: Request) -> dict:
         "service": "grainvision-edge",
         "version": __version__,
         "apiVersion": LOCAL_API_VERSION,
-        "contractStatus": "accepted",
+        "contractStatus": "proposed",
         "dataSource": "fixture",
         "kioskUi": "available" if (dist / "index.html").is_file() else "missing",
         "lanListener": "disabled",
+    }
+
+
+@router.get(
+    "/sync/status",
+    response_model=s.SyncStatus,
+    operation_id="local_syncStatus",
+    description=(
+        "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, "
+        "queued for sync, acknowledged or halted for review. It never reports inference."
+    ),
+)
+def sync_status(request: Request, db: DbDep) -> dict:
+    worker = request.app.state.sync_worker
+    return {
+        **queue_status(db),
+        "sync": "enabled" if worker else "disabled",
+        "connection": worker.connection if worker else "unknown",
+        "inference": "none",
+        "last_error": worker.last_error if worker else None,
     }
 
 
@@ -308,6 +336,7 @@ def submit(request: Request, db: DbDep, sessionId: str = Path(pattern=IDENTIFIER
             queued = sessions.submit(db, session_id)
     except (SessionNotFound, SessionClosed, CaptureBusy):
         raise LocalApiError(409, Code.INVALID, "Session cannot be submitted") from None
+    wake_sync(request)  # the rows were released and committed: upload now, not at the next poll
     return s.SubmitResult(queued_pairs=queued, step="queued")
 
 
@@ -329,6 +358,7 @@ def training_capture(request: Request, db: DbDep):
         # v0.1.0 documents only capture_timeout here; the kiosk already retries on it.
         logger.warning("Training capture did not complete", exc_info=True)
         raise LocalApiError(504, Code.CAPTURE_TIMEOUT, "Capture did not complete") from None
+    wake_sync(request)  # training pairs are queued unheld
     return pair_dto(pair, index)
 
 

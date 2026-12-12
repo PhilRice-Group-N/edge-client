@@ -1,3 +1,5 @@
+from typing import get_args
+
 import pytest
 from pydantic import SecretStr, ValidationError
 
@@ -43,5 +45,12 @@ def test_lan_refused():
         Settings(lan_enabled=True, _env_file=None)
 
 
-def test_no_secret_setting():
-    assert all(field.annotation is not SecretStr for field in Settings.model_fields.values())
+def _holds_secret(annotation) -> bool:
+    return annotation is SecretStr or any(_holds_secret(arg) for arg in get_args(annotation))
+
+
+def test_only_the_placeholder_device_token_is_secret():
+    # sync_device_token is a fake-server placeholder until EDGE-M2-01 #12. A new secret setting,
+    # even an optional one (SecretStr | None), must be added here on purpose.
+    secrets = {name for name, f in Settings.model_fields.items() if _holds_secret(f.annotation)}
+    assert secrets == {"sync_device_token"}
