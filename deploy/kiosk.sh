@@ -5,11 +5,10 @@ URL="${GV_KIOSK_URL:-http://127.0.0.1:8000/}"
 HEALTH="${URL%/}/local/health"
 WAIT="${GV_KIOSK_WAIT_SECONDS:-120}"
 
-case "$URL" in
-  http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) ;;
-  *) echo "kiosk: refusing non-loopback URL $URL" >&2; exit 2 ;;
-esac
-
+# Exact loopback host and port, optional path; no userinfo ("@"), query or fragment.
+if ! printf '%s\n' "$URL" | grep -Eqx 'http://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}(/[A-Za-z0-9._~/-]*)?'; then
+  echo "kiosk: refusing non-loopback URL $URL" >&2; exit 2
+fi
 i=0
 until curl -fsS -o /dev/null "$HEALTH"; do
   i=$((i + 1))

@@ -43,7 +43,10 @@ Device enrollment (`python -m edge.identity enroll`) must run as `grainvision` w
 ## Operate
 
 ```bash
-sudo systemctl start|stop|restart|status grainvision-edge
+sudo systemctl start grainvision-edge
+sudo systemctl stop grainvision-edge
+sudo systemctl restart grainvision-edge
+sudo systemctl status grainvision-edge
 journalctl -u grainvision-edge -f            # service logs
 journalctl --user -u grainvision-kiosk -f    # kiosk logs
 ```
