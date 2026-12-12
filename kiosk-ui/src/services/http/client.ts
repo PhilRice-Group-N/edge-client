@@ -1,7 +1,6 @@
-import { ERROR_TEXT } from '@/lib'
-import { ServiceError, type ServiceErrorCode } from '../types'
+import { SERVICE_ERROR_CODES, ServiceError, type ServiceErrorCode } from '../types'
 
-const isCode = (c: unknown): c is ServiceErrorCode => typeof c === 'string' && Object.hasOwn(ERROR_TEXT, c)
+const isCode = (c: unknown): c is ServiceErrorCode => typeof c === 'string' && SERVICE_ERROR_CODES.has(c)
 
 /** One same-origin JSON call. Every failure becomes a ServiceError; anything unrecognised is `unreachable`. */
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

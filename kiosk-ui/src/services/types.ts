@@ -18,6 +18,19 @@ export type SyncStatus = {
 
 export type ServiceErrorCode = 'unreachable' | 'not_found' | 'capture_timeout' | 'capture_qc_failed' | 'submit_failed' | 'save_failed' | 'invalid'
 
+/** Every ServiceErrorCode, for checking codes that arrive over the wire. `satisfies` makes the compiler reject a missing or extra code. */
+export const SERVICE_ERROR_CODES: ReadonlySet<string> = new Set(
+  Object.keys({
+    unreachable: true,
+    not_found: true,
+    capture_timeout: true,
+    capture_qc_failed: true,
+    submit_failed: true,
+    save_failed: true,
+    invalid: true,
+  } satisfies Record<ServiceErrorCode, true>),
+)
+
 export class ServiceError extends Error {
   code: ServiceErrorCode
   constructor(code: ServiceErrorCode, message?: string) {
