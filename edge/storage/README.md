@@ -37,11 +37,18 @@ interrupted blob writes. Call it once, before any writer runs.
   pairs pass `held=False`. The worker (`edge/sync`) picks only `pending` rows with
   `next_attempt_at <= now`.
 - **Outbox statuses.** `pending`, `acknowledged`, `quarantined_conflict` (409) and `failed`
-  (400/422 or a missing or corrupt local blob; migration 0003). The last two halt retries; `server_response`
-  keeps the server's body for operator review. See `edge/sync/README.md`.
-- **Stable payload.** Each outbox row stores the exact JSON body, and `payload_sha256` hashes
-  those bytes, so every retry sends an identical request. The body's canonical form is
-  provisional until the api-server contract is aligned in EDGE-M2-02 #13.
+  (400/403/413/415/422, a missing or corrupt local blob, or a pair that cannot be mapped;
+  migration 0003). The last two halt retries; `server_response` keeps the server's body for
+  operator review. See `edge/sync/README.md`.
+- **Samples (migration 0004, #13).** A session may name its pre-registered api-server
+  `sample_id`, and each pair pins the sample it was captured under (the session's, or
+  `GV_EDGE_TRAINING_SAMPLE_ID` for training pairs). A capture without one is refused before
+  the camera fires.
+- **Stable payload.** The outbox row's `payload` and `payload_sha256` stay NULL until the sync
+  worker first claims the row: the body names the device, which may not be enrolled at capture.
+  That claim stores the exact `/v1/edge/sync` body and its event digest in the same commit as
+  the attempt, before any byte is sent, so every retry sends an identical request. Migration
+  0004 marked the rows still pending with the pre-v1 body `failed`; their data stays.
 
 Not here: the sync transport (`edge/sync`), retention and cleanup (local data is never deleted
 before a verified acknowledgement), and the DEVICES, ASSETS, JOB_QUEUE and run tables.
@@ -53,8 +60,8 @@ python -m edge.storage.check <data_dir>
 ```
 
 It is read-only. It fails (exit 1) when SQLite's `integrity_check` fails, a pair's blob is
-missing or does not match its digest, a pair has no outbox row, or an outbox payload does not
-match `payload_sha256`. It reports unreferenced blobs with their total size but never deletes
+missing or does not match its digest, a pair has no outbox row, or a stored outbox body does
+not match `payload_sha256` (a v1 body by its event digest, a pre-v1 one by its bytes). It reports unreferenced blobs with their total size but never deletes
 them. The crash-injection tests use the same check.
 
 ## Migrations

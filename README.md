@@ -14,11 +14,13 @@ failed pair is rejected with `capture_qc_failed` and nothing is kept; the core's
 provisional until ai-model#3 approves them. Sessions, pairs and training captures persist in
 `edge/storage` (SQLite WAL, the SHA-256 blob store and the sync outbox; see
 `edge/storage/README.md`) from a synthetic capture backend (`edge/hal`). `edge/sync` uploads
-submitted pairs to `/v1/edge/sync`; it is built against a fake server and sends the device
-credential enrolled with `python -m edge.identity enroll` (`edge/identity`, #12; see
-`edge/sync/README.md`). The `kiosk-ui/` production build talks to this service through its
-same-origin HTTP client (#9); its dev server, unit tests and mock build use TypeScript mocks
-(see `kiosk-ui/README.md`).
+submitted pairs to api-server's `/v1/edge` routes in their provisional BE-M4-02 wire format
+(#13), verified end to end against a real api-server in Docker (`scripts/e2e_sync.py`), and
+sends the device credential enrolled with `python -m edge.identity enroll` (`edge/identity`,
+#12; see `edge/sync/README.md`). A pair syncs only under an api-server sample (`/local`
+v0.4.0); capture works without one. The `kiosk-ui/` production build talks to this service
+through its same-origin HTTP client (#9); its dev server, unit tests and mock build use
+TypeScript mocks (see `kiosk-ui/README.md`).
 
 ## Local edge service
 
