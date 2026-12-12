@@ -32,8 +32,15 @@ class Settings(BaseSettings):
     kiosk_dist_dir: Path = Path(__file__).resolve().parents[2] / "kiosk-ui" / "dist"
     allowed_hosts: list[str] = ["127.0.0.1", "localhost", "[::1]"]
     data_dir: Path = Path(__file__).resolve().parents[2] / "data"
-    capture_backend: Literal["simulated", "replay"] = "simulated"
+    capture_backend: Literal["simulated", "replay", "legacy_pi"] = "simulated"
     replay_manifest: Path | None = None
+    # Mode B legacy Pi (EDGE-M3-02 #15). The GPIO 17 relay stays untouched until the owner has
+    # inspected the wiring, verified which level lights white and NIR, and has a safe-off level.
+    legacy_pi_camera: Literal["picamera2", "rpicam-still"] = "picamera2"
+    legacy_pi_illumination_armed: bool = False
+    legacy_pi_relay_nir_level: int | None = Field(default=None, ge=0, le=1)
+    legacy_pi_relay_white_level: int | None = Field(default=None, ge=0, le=1)
+    legacy_pi_relay_off_level: int | None = Field(default=None, ge=0, le=1)
 
     # Outbox sync (EDGE-M1-05 #8). Unset: captures stay queued locally and no worker runs.
     # The device credential is not a setting: it lives in the data dir (edge/identity, #12).
@@ -77,6 +84,22 @@ class Settings(BaseSettings):
     def replay_needs_manifest(self) -> "Settings":
         if self.capture_backend == "replay" and self.replay_manifest is None:
             raise ValueError("GV_EDGE_CAPTURE_BACKEND=replay needs GV_EDGE_REPLAY_MANIFEST")
+        return self
+
+    @model_validator(mode="after")
+    def armed_relay_needs_verified_levels(self) -> "Settings":
+        if not self.legacy_pi_illumination_armed:
+            return self
+        levels = (
+            self.legacy_pi_relay_nir_level,
+            self.legacy_pi_relay_white_level,
+            self.legacy_pi_relay_off_level,
+        )
+        if None in levels or levels[0] == levels[1]:
+            raise ValueError(
+                "GV_EDGE_LEGACY_PI_ILLUMINATION_ARMED needs distinct verified NIR and white "
+                "relay levels and a verified off level"
+            )
         return self
 
     @model_validator(mode="after")

@@ -59,6 +59,23 @@ def make_worker(
     return OutboxWorker(engine, blobs, client, backoff=backoff)
 
 
+def open_backend(settings: Settings):
+    if settings.capture_backend == "replay":
+        return DatasetReplayBackend(settings.replay_manifest)
+    if settings.capture_backend == "legacy_pi":
+        from edge.hal.legacy_pi import RelayLevels, open_legacy_pi  # Pi-only imports
+
+        levels = None
+        if settings.legacy_pi_illumination_armed:
+            levels = RelayLevels(
+                nir=settings.legacy_pi_relay_nir_level,
+                white=settings.legacy_pi_relay_white_level,
+                off=settings.legacy_pi_relay_off_level,
+            )
+        return open_legacy_pi(settings.legacy_pi_camera, levels)
+    return SimulatedBackend()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
 
@@ -66,11 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         # Opened at startup, not in the factory, so the OpenAPI snapshot tool touches no data.
         # Backend first: a bad replay manifest then fails before any engine exists to leak.
-        app.state.backend = (
-            DatasetReplayBackend(settings.replay_manifest)
-            if settings.capture_backend == "replay"
-            else SimulatedBackend()
-        )
+        app.state.backend = open_backend(settings)
         app.state.engine, app.state.blobs = open_storage(settings.data_dir)
         credential = app.state.credential = load_credential(settings)
         worker = app.state.sync_worker = make_worker(
@@ -85,6 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 worker.stop()
                 worker.client.close()
             app.state.engine.dispose()
+            if hasattr(app.state.backend, "close"):
+                app.state.backend.close()
 
     app = FastAPI(
         lifespan=lifespan,
