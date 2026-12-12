@@ -1,0 +1,16 @@
+# GrainVision kiosk (EDGE-M1-07): system Chromium in --kiosk mode on the loopback URL.
+# A *user* unit for the graphical session of the kiosk user. Headless devices skip it.
+[Unit]
+Description=GrainVision kiosk (Chromium)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+Environment=GV_KIOSK_URL=http://127.0.0.1:8000/
+ExecStart=/opt/grainvision-edge/deploy/kiosk.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
