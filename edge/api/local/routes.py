@@ -25,6 +25,7 @@ from edge.api.local.errors import ServiceErrorCode as Code
 from edge.api.local.fixtures import payload
 from edge.capture import capture_pair as capture_into
 from edge.hal import CaptureBusy, CaptureFailed
+from edge.qc import CaptureQcFailed
 from edge.sessions import TRAINING_SESSION_ID, SessionClosed, SessionNotFound
 from edge.storage.models import CaptureSession, ImagePair
 from edge.sync.status import queue_status
@@ -74,6 +75,11 @@ def device_state(request: Request) -> str:
     if worker is not None and worker.unauthorized:
         return "unauthorized"
     return "registered" if request.app.state.credential else "unregistered"
+
+
+def qc_failed(exc: CaptureQcFailed) -> LocalApiError:
+    # The v0.1.0 envelope has no reasons field: the causes ride in the message.
+    return LocalApiError(422, Code.CAPTURE_QC_FAILED, f"Capture QC failed: {exc}")
 
 
 def as_uuid(value: str | None) -> UUID | None:
@@ -255,8 +261,10 @@ def capture_pair(
     state = request.app.state
     try:
         pair, index = capture_into(
-            db, state.blobs, state.backend, session_id, replace_pair_id=replace
+            db, state.blobs, state.backend, state.qc, session_id, replace_pair_id=replace
         )
+    except CaptureQcFailed as exc:
+        raise qc_failed(exc) from None
     except SessionNotFound:
         raise LocalApiError(404, Code.NOT_FOUND, "Session not found") from None
     except SessionClosed:
@@ -387,8 +395,10 @@ def training_capture(request: Request, db: DbDep):
     state = request.app.state
     try:
         pair, index = capture_into(
-            db, state.blobs, state.backend, TRAINING_SESSION_ID, training=True
+            db, state.blobs, state.backend, state.qc, TRAINING_SESSION_ID, training=True
         )
+    except CaptureQcFailed as exc:
+        raise qc_failed(exc) from None
     except (CaptureBusy, CaptureFailed):
         # v0.1.0 documents only capture_timeout here; the kiosk already retries on it.
         logger.warning("Training capture did not complete", exc_info=True)

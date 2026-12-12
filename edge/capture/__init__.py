@@ -1,5 +1,6 @@
-"""Capture service: grab a pair and store it under one capture lock (EDGE-M1-03 #6)."""
+"""Capture service: grab, QC and store a pair under one capture lock (EDGE-M1-03 #6, #7)."""
 
+import logging
 from uuid import UUID
 
 from sqlalchemy import select
@@ -7,15 +8,19 @@ from sqlalchemy.orm import Session as Db
 
 from edge import sessions
 from edge.hal import CaptureBackend
+from edge.qc import CaptureQc, CaptureQcFailed
 from edge.storage.blobs import BlobStore
 from edge.storage.models import ImagePair
 from edge.storage.repository import record_pair
+
+logger = logging.getLogger(__name__)
 
 
 def capture_pair(
     db: Db,
     blobs: BlobStore,
     backend: CaptureBackend,
+    qc: CaptureQc,
     session_id: UUID,
     *,
     replace_pair_id: UUID | None = None,
@@ -24,9 +29,11 @@ def capture_pair(
     """Store a new pair in the session, or retake ``replace_pair_id`` in its slot.
 
     Raises ``CaptureBusy`` while another capture runs, and the ``edge.sessions`` errors for an
-    unknown or submitted session. Training pairs are queued for sync at once; session pairs are
-    held until the session is submitted. Returns the pair and its 1-based index, both read under
-    the lock, so a discard waiting on the lock cannot delete the pair before the caller sees it.
+    unknown or submitted session. Every pair goes through Capture QC first: a failed pair raises
+    ``CaptureQcFailed`` and is not stored; a passed or flagged one is stored with its QC report.
+    Training pairs are queued for sync at once; session pairs are held until the session is
+    submitted. Returns the pair and its 1-based index, both read under the lock, so a discard
+    waiting on the lock cannot delete the pair before the caller sees it.
     """
     with backend.locked():
         # Checked before the camera fires: a rejected request must not consume a capture.
@@ -36,6 +43,11 @@ def capture_pair(
         else:
             sessions.get_open(db, session_id)
         bundle = backend.grab()
+        result = qc.evaluate(bundle.rgb, bundle.nir, capture_source=bundle.capture_source)
+        # The QC log line is the evidence EDGE-OBJ-02 asks for, failed pairs included.
+        logger.info("Capture QC %s: %s", result.status, result.report)
+        if result.status == "failed":
+            raise CaptureQcFailed(result)
         query = select(ImagePair.id, ImagePair.position).where(ImagePair.session_id == session_id)
         slots = dict(db.execute(query).all())
         if replace_pair_id in slots:
@@ -55,6 +67,9 @@ def capture_pair(
             exposure_us=bundle.exposure_us,
             analogue_gain=bundle.analogue_gain,
             illumination=bundle.illumination,
+            qc_status=result.status,
+            qc_causes=result.causes,
+            qc_flags=result.report,
             position=position,
             provenance=bundle.provenance,
             replaces=replaces,

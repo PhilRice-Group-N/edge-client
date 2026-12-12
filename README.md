@@ -7,8 +7,11 @@ Electron-free edge software for the GrainVision rice chalkiness research station
 The local FastAPI service is a **synthetic foundation**. Its `/local` contract v0.1.0 is
 accepted by Project Owner decision, with an explicit owner exception for the Shared Edge and kiosk-ui
 reviewer agreement (see `edge/api/local/README.md`). v0.2.0, which adds `GET /local/sync/status`,
-and v0.3.0, which adds device credentials (#12), are proposed. The button-event transport stays provisional. The service provides no hardware
-capture, QC, inference or LAN access. Sessions, pairs and training captures persist in
+and v0.3.0, which adds device credentials (#12), are proposed. The button-event transport stays
+provisional. The service provides no hardware capture, inference or LAN access. Every capture
+goes through Capture QC in the pinned `grainvision_core` before it is stored (`edge/qc`, #7): a
+failed pair is rejected with `capture_qc_failed` and nothing is kept; the core's thresholds are
+provisional until ai-model#3 approves them. Sessions, pairs and training captures persist in
 `edge/storage` (SQLite WAL, the SHA-256 blob store and the sync outbox; see
 `edge/storage/README.md`) from a synthetic capture backend (`edge/hal`). `edge/sync` uploads
 submitted pairs to `/v1/edge/sync`; it is built against a fake server and sends the device
@@ -23,7 +26,9 @@ Requires Python 3.12. From the repository root:
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
-pip install --require-hashes -r requirements-dev.lock
+# grainvision_core is a private ai-model release asset, not on PyPI; the lock pins its SHA-256.
+gh release download v0.1.0 -R PhilRice-Group-N/ai-model -p 'grainvision_core-*.whl' -D vendor
+pip install --require-hashes --find-links vendor -r requirements-dev.lock
 pip install --no-deps -e .
 cd kiosk-ui && npm ci && npm run build && cd ..
 GV_EDGE_PORT=8010 python -m edge
@@ -56,7 +61,7 @@ python -m edge.api.local.openapi --check
 ```
 
 To regenerate locks, install `pip-tools` inside `.venv`, then run
-`pip-compile --generate-hashes --strip-extras --output-file=requirements.lock requirements.in`
+`pip-compile --generate-hashes --strip-extras --find-links vendor --output-file=requirements.lock requirements.in`
 and the same command with `requirements-dev.in` and `requirements-dev.lock`. Regenerate the
 snapshot with `python -m edge.api.local.openapi --write` after an intentional contract change.
 

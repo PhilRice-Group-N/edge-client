@@ -21,6 +21,7 @@ from edge.api.local.fixtures import FIXTURE_MODELS, payload
 from edge.app.static import static_fallback
 from edge.hal.replay import DatasetReplayBackend
 from edge.hal.simulated import SimulatedBackend
+from edge.qc import CoreCaptureQc
 from edge.settings import Settings
 from edge.storage import open_storage
 from edge.sync.client import SyncClient
@@ -94,17 +95,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "(Project Owner decision with an owner exception for Shared Edge and kiosk-ui "
             "agreement) plus GET /local/sync/status (v0.2.0) and the device credential state "
             "(v0.3.0). Sessions, pairs and training captures persist locally from a synthetic "
-            "simulated or dataset-replay capture backend. Registration reads the credential "
+            "simulated or dataset-replay capture backend, after Capture QC through the pinned "
+            "grainvision_core (failures are not stored). Registration reads the credential "
             "enrolled at the device console, which never crosses this API; regions and settings "
             "return synthetic fixtures. Submitted pairs are queued for sync, which the outbox "
             "worker uploads when a sync URL is configured and the device is enrolled. "
-            "There is no hardware capture, QC or inference."
+            "There is no hardware capture or inference."
         ),
         docs_url=None,
         redoc_url=None,
         openapi_url="/local/openapi.json",
     )
     app.state.settings = settings
+    app.state.qc = CoreCaptureQc()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_exception_handler(LocalApiError, local_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)

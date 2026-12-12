@@ -30,7 +30,9 @@ the capture backend (`edge/hal`): `GV_EDGE_CAPTURE_BACKEND=simulated` (default) 
 (Mode A, `GV_EDGE_REPLAY_MANIFEST`). Every pair is still synthetic: v0.1.0 can only say
 `source: "synthetic"`, so replaying genuine pairs needs a later contract revision and the owner's
 usage rights. Device and settings operations still return fixtures and discard input. There is
-no hardware capture, QC, inference, or device-secret storage; submitted pairs are queued for the
+no hardware capture, inference, or device-secret storage. Every capture passes Capture QC in the
+pinned `grainvision_core` first (`edge/qc`, #7); a failed pair returns `422 capture_qc_failed`
+with the causes in `message` and is not stored. Submitted pairs are queued for the
 outbox worker (`edge/sync`, #8).
 
 The response body is the resolved TypeScript method value. Void methods return 204 without a
