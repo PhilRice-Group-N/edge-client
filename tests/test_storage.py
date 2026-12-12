@@ -1,5 +1,4 @@
 import hashlib
-import json
 import os
 import threading
 from datetime import UTC, datetime, timedelta, timezone
@@ -35,7 +34,7 @@ def test_fresh_database_migrates_to_the_models(storage):
     engine, _ = storage
     with engine.connect() as connection:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004"
     assert {"capture_sessions", "image_pairs", "sync_outbox"} <= set(
         inspect(engine).get_table_names()
     )
@@ -61,13 +60,8 @@ def test_pair_and_outbox_row_commit_together(storage):
         assert outbox.image_pair_id == pair.id
         assert (outbox.status, outbox.retry_count, outbox.next_attempt_at) == ("pending", 0, None)
         assert outbox.idempotency_key == f"capture_pair_upload:{pair.id}"
-        assert hashlib.sha256(outbox.payload.encode()).hexdigest() == outbox.payload_sha256
-        body = json.loads(outbox.payload)
-        assert body["run_id"] is None
-        assert body["assets"] == [
-            {"kind": "rgb_original", "sha256": pair.rgb_sha256},
-            {"kind": "nir_original", "sha256": pair.nir_sha256},
-        ]
+        # The body carries the device id, so the worker builds it at the first claim (#13).
+        assert (outbox.payload, outbox.payload_sha256) == (None, None)
 
 
 def test_unheld_outbox_row_is_due_at_once(storage):

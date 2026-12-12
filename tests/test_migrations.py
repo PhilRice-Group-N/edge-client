@@ -68,9 +68,12 @@ def test_upgrade_from_0001_keeps_rows_and_allows_failed(engine, tmp_path):
     with engine.connect() as connection:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
         row = connection.execute(
-            text("SELECT idempotency_key, retry_count, last_error FROM sync_outbox")
+            text(
+                "SELECT idempotency_key, retry_count, payload, status, last_error FROM sync_outbox"
+            )
         ).one()
-    assert tuple(row) == ("k", 3, None)
+    # 0004: a pending pre-v1 body can never be accepted, so it fails visibly and keeps its data.
+    assert tuple(row) == ("k", 3, "{}", "failed", "pre-v1 sync payload; recapture under a sample")
     assert len(outbox_status_checks(engine)) == 1
     assert "ix_sync_outbox_due" in {i["name"] for i in inspect(engine).get_indexes("sync_outbox")}
     with engine.begin() as connection:

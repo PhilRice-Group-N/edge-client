@@ -1,7 +1,6 @@
 """Capture QC (EDGE-M1-04 #7): parity with the pinned core, adapter edges and failure paths."""
 
 import inspect
-import json
 import struct
 from pathlib import Path
 
@@ -14,7 +13,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session as Db
 
 from edge.qc import THRESHOLDS, CoreCaptureQc
-from edge.storage.models import ImagePair, SyncOutbox
+from edge.storage.models import CaptureSession, ImagePair, SyncOutbox
+from edge.sync.fake_server import DEFAULT_DEVICE_ID
+from edge.sync.payload import capture_pair_payload
 from tests.qc_support import FakeCaptureQc
 from tests.test_routes import new_session
 
@@ -194,8 +195,14 @@ def test_stored_pairs_carry_their_qc_verdict_into_the_outbox(client):
     with Db(client.app.state.engine) as db:
         pair = db.scalars(select(ImagePair)).one()
         outbox = db.scalars(select(SyncOutbox)).one()
+        session = db.get_one(CaptureSession, pair.session_id)
+        payload = capture_pair_payload(session, pair, DEFAULT_DEVICE_ID)
     assert (pair.qc_status, pair.qc_flags["causes"]) == ("flagged", ["qc_not_evaluated"])
-    assert json.loads(outbox.payload)["qc"] == {"status": "flagged", "causes": ["qc_not_evaluated"]}
+    assert outbox.image_pair_id == pair.id
+    assert payload["camera_telemetry"]["edge_qc"] == {
+        "status": "flagged",
+        "causes": ["qc_not_evaluated"],
+    }
 
 
 def test_simulated_captures_go_through_the_core_and_are_flagged(client):

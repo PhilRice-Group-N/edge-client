@@ -4,14 +4,17 @@ One entry per step, oldest due first:
 
 1. Commit the attempt (``retry_count + 1``, ``last_attempt_at`` and the next backoff in
    ``next_attempt_at``) *before* any network I/O. A kill mid-request leaves the row ``pending``
-   and already backed off, so a crash loop cannot hammer the server.
+   and already backed off, so a crash loop cannot hammer the server. The first claim also
+   builds and stores the request body (``edge.sync.payload``) in that commit; a pair that
+   cannot be mapped (no sample) becomes ``failed`` there, before anything is sent.
 2. Re-verify both originals against their digests, upload them, then ``POST /v1/edge/sync``
    with the stored payload, unchanged, so every retry reuses the same key and digest.
-3. Commit the outcome: ``acknowledged`` only on a verified ``200``; ``quarantined_conflict``
-   on ``409`` and ``failed`` on ``400``/``422`` (both halt retries and keep the server's body);
-   anything else leaves the row ``pending`` with ``last_error``.
+3. Commit the outcome: ``acknowledged`` only on a verified ``201``/``200`` receipt;
+   ``quarantined_conflict`` on ``409`` and ``failed`` on ``400``/``403``/``413``/``415``/``422``
+   (both halt retries and keep the server's body); anything else leaves the row ``pending``
+   with ``last_error``.
 
-A ``401``/``403`` (revoked, expired or wrong credential, EDGE-M2-01 #12) leaves the row
+A ``401`` (revoked, expired or wrong credential, EDGE-M2-01 #12) leaves the row
 ``pending`` like a transient failure and pauses the worker: it claims nothing more until the
 device is enrolled again and the service restarts, so no attempt is spent on a dead credential.
 
@@ -33,8 +36,9 @@ from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from edge.storage.blobs import BlobStore
-from edge.storage.models import ImagePair, SyncOutbox
+from edge.storage.models import CaptureSession, ImagePair, SyncOutbox
 from edge.sync.client import Outcome, Result, SyncClient
+from edge.sync.payload import capture_pair_payload, request_body
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +67,10 @@ class Backoff:
 class _Claim:
     id: object
     idempotency_key: str
-    payload: str
+    body: str
     payload_sha256: str
-    assets: tuple[str, str]
+    image_pair_id: str
+    assets: tuple[tuple[str, str], ...]  # (role, sha256)
     attempt: int  # retry_count after this claim
 
 
@@ -158,19 +163,31 @@ class OutboxWorker:
     def _claim(self) -> _Claim | None:
         now = self.clock()
         with Session(self.engine) as db:
-            row = db.scalars(
-                select(SyncOutbox)
-                .where(
-                    SyncOutbox.status == "pending",
-                    SyncOutbox.next_attempt_at.is_not(None),
-                    SyncOutbox.next_attempt_at <= now,
-                )
-                .order_by(SyncOutbox.next_attempt_at, SyncOutbox.created_at)
-                .limit(1)
-            ).first()
-            if row is None:
-                return None
-            pair = db.get_one(ImagePair, row.image_pair_id)
+            while True:
+                row = db.scalars(
+                    select(SyncOutbox)
+                    .where(
+                        SyncOutbox.status == "pending",
+                        SyncOutbox.next_attempt_at.is_not(None),
+                        SyncOutbox.next_attempt_at <= now,
+                    )
+                    .order_by(SyncOutbox.next_attempt_at, SyncOutbox.created_at)
+                    .limit(1)
+                ).first()
+                if row is None:
+                    return None
+                pair = db.get_one(ImagePair, row.image_pair_id)
+                if row.payload is None:  # first claim: fix the body before any byte is sent
+                    session = db.get_one(CaptureSession, pair.session_id)
+                    try:
+                        payload = capture_pair_payload(session, pair, self.client.device_id)
+                    except ValueError as exc:
+                        row.status, row.last_error = "failed", f"cannot build payload: {exc}"
+                        db.commit()
+                        logger.warning("sync %s failed: %s", row.idempotency_key, row.last_error)
+                        continue
+                    row.payload, row.payload_sha256 = request_body(row.idempotency_key, payload)
+                break
             row.retry_count += 1
             row.last_attempt_at = now
             delay = self.backoff.delay(row.retry_count, self.rng)
@@ -180,7 +197,8 @@ class OutboxWorker:
                 row.idempotency_key,
                 row.payload,
                 row.payload_sha256,
-                (pair.rgb_sha256, pair.nir_sha256),
+                str(pair.id),
+                (("rgb", pair.rgb_sha256), ("nir", pair.nir_sha256)),
                 row.retry_count,
             )
             db.commit()  # the attempt is durable before any byte leaves the device
@@ -188,7 +206,7 @@ class OutboxWorker:
         return claim
 
     def _upload(self, claim: _Claim) -> Result:
-        for digest in claim.assets:
+        for role, digest in claim.assets:
             try:
                 data = self.blobs.path(digest).read_bytes()
             except FileNotFoundError:
@@ -197,13 +215,14 @@ class OutboxWorker:
                 return Result(Outcome.TRANSIENT, f"local blob {digest} unreadable: {exc}", False)
             if hashlib.sha256(data).hexdigest() != digest:
                 return Result(Outcome.REJECTED, f"local blob {digest} fails its digest", False)
-            result = self.client.upload_asset(digest, data)
+            result = self.client.upload_asset(digest, data, role)
             if result.outcome is not Outcome.ACK:
                 return result
         return self.client.post_sync(
+            body=claim.body,
             idempotency_key=claim.idempotency_key,
-            payload=claim.payload,
             payload_sha256=claim.payload_sha256,
+            image_pair_id=claim.image_pair_id,
         )
 
     def _record(self, claim: _Claim, result: Result) -> None:

@@ -76,6 +76,7 @@ class CaptureSession(Base):
     variety: Mapped[str | None]
     storage_label: Mapped[str]
     device_id: Mapped[UUID | None]  # no FK: DEVICES arrives with EDGE-M2-01 #12
+    sample_id: Mapped[UUID | None]  # api-server sample (pre-registered); captures need one
     submitted_at: Mapped[datetime | None]  # set once; a submitted session is read-only
     created_at: Mapped[datetime] = mapped_column(default=_now)
 
@@ -91,6 +92,7 @@ class ImagePair(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     session_id: Mapped[UUID] = mapped_column(ForeignKey("capture_sessions.id"), index=True)
     capture_source: Mapped[str]
+    sample_id: Mapped[UUID | None]  # pinned at capture: the session's, or the training sample
     is_synthetic: Mapped[bool]  # no default: every writer must state it
     rgb_sha256: Mapped[str]
     nir_sha256: Mapped[str]
@@ -115,8 +117,10 @@ class SyncOutbox(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     idempotency_key: Mapped[str] = mapped_column(unique=True)
-    payload: Mapped[str]  # the exact body every retry sends, so payload_sha256 never drifts
-    payload_sha256: Mapped[str]
+    # The exact body every retry sends, so payload_sha256 never drifts. NULL until the first
+    # claim builds it: the device id it carries may not be enrolled yet at capture.
+    payload: Mapped[str | None]
+    payload_sha256: Mapped[str | None]
     status: Mapped[str] = mapped_column(default="pending")
     retry_count: Mapped[int] = mapped_column(default=0)  # attempts started, committed before I/O
     next_attempt_at: Mapped[datetime | None]  # NULL = held until the operator submits

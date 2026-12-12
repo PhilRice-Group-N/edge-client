@@ -1,15 +1,17 @@
-"""Fake ``/v1/edge`` sync server: a test double of the documented behaviors (EDGE-M1-05 #8).
+"""Fake ``/v1/edge`` sync server: a test double of api-server BE-M4-02 (EDGE-M1-05 #8, #13).
 
-Not the api-server. It follows the contracts' edge sync replay and conflict example and the
-WG-9 roadmap rows, and keeps its receipts in SQLite so a client process can be killed and
-restarted against the same state.
+Not the api-server: it mirrors the wire format of api-server ``5d3fe6b`` without its image
+probing, QC or sample registry, and keeps its receipts in SQLite so a client process can be
+killed and restarted against the same state. ``tests/test_api_server_sync.py`` runs the same
+flows against a real api-server.
 
-- ``PUT /v1/edge/assets/{sha256}`` recomputes the digest; a mismatch is ``422``.
-- ``POST /v1/edge/sync`` (``capture_pair_upload`` only) recomputes the canonical digest and
-  checks the asset list and that each asset was uploaded (``422`` otherwise). A new key gets a
-  durable receipt and ``200 acknowledged``; the same key and digest gets ``200
-  acknowledged_replay`` with no new receipt; the same key with another digest commits a
-  quarantine row and gets ``409 idempotency_digest_conflict``.
+- ``PUT /v1/edge/assets/{sha256}?role=rgb|nir`` needs an ``image/*`` type (``415``) and
+  recomputes the digest (``422``); ``201`` stores it, ``200`` if it was already stored.
+- ``POST /v1/edge/sync`` (``capture_pair_upload`` only) checks the body's keys, recomputes the
+  event digest, and checks that the payload's device is the caller (``403``) and its assets
+  were uploaded (``422``). A new key gets a durable receipt and ``201 committed``; the same key
+  and digest gets ``200 acknowledged_replay`` with the original receipt; the same key with
+  another digest commits a quarantine row and gets ``409 idempotency_digest_conflict``.
 
 Device auth follows the approved protocol (OD-17 (a), api-server#17): the token is bound to one
 ``X-Device-ID``, and a wrong token, a mismatched or missing ID, or a ``revoke()``d credential all
@@ -28,17 +30,24 @@ import re
 import sqlite3
 import threading
 import time
+import uuid
 from collections import deque
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import anyio.to_thread
 import httpx
 
-from edge.sync.client import canonical_payload
+from edge.sync.payload import EVENT_TYPE, event_digest
 
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ASSET_PATH = re.compile(r"/v1/edge/assets/([^/]+)")
-ASSET_KINDS = ["rgb_original", "nir_original"]
+REQUEST_KEYS = {"event_type", "idempotency_key", "payload_sha256", "payload"}
+PAYLOAD_KEYS = {
+    "session_id", "sample_id", "device_id", "capture_source", "session_started_at",
+    "image_pair_id", "frame_index", "captured_at", "pairing_method", "camera_telemetry",
+    "rgb_sha256", "nir_sha256",
+}  # fmt: skip
 # Synthetic: the api-server's device-auth vector token (base64url of bytes 0..31).
 DEFAULT_DEVICE_ID = "0b5e1c1a-5f6e-4c1d-9a51-5e7d3c9b2a10"
 DEFAULT_TOKEN = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
@@ -58,7 +67,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS assets (sha256 TEXT PRIMARY KEY, size INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS receipts (
     idempotency_key TEXT PRIMARY KEY, payload_sha256 TEXT NOT NULL, image_pair_id TEXT NOT NULL,
-    device_id TEXT NOT NULL, received_at REAL NOT NULL);
+    device_id TEXT NOT NULL, received_at REAL NOT NULL, receipt_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS quarantine (
     id INTEGER PRIMARY KEY AUTOINCREMENT, idempotency_key TEXT NOT NULL,
     expected_payload_sha256 TEXT NOT NULL, received_payload_sha256 TEXT NOT NULL);
@@ -125,7 +134,7 @@ class FakeSyncServer:
         """Pretend another upload already claimed this key (to provoke a 409)."""
         with self._lock:
             self._db.execute(
-                "INSERT INTO receipts VALUES (?, ?, 'seeded', 'seeded', ?)",
+                "INSERT INTO receipts VALUES (?, ?, 'seeded', 'seeded', ?, 'seeded')",
                 (idempotency_key, payload_sha256, time.time()),
             )
 
@@ -144,7 +153,11 @@ class FakeSyncServer:
                 raise httpx.ReadError("injected sync_drop_before_commit", request=request)
             timeout_after = kind == "sync" and self._take("sync_timeout_after_commit")
             status, body = self.handle(
-                request.method, request.url.path, request.headers, request.read()
+                request.method,
+                request.url.path,
+                request.headers,
+                request.read(),
+                request.url.query.decode(),
             )
             if timeout_after:
                 raise httpx.ReadTimeout("injected sync_timeout_after_commit", request=request)
@@ -166,7 +179,12 @@ class FakeSyncServer:
                     break
             headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
             status, payload = await anyio.to_thread.run_sync(
-                self.handle, scope["method"], scope["path"], httpx.Headers(headers), body
+                self.handle,
+                scope["method"],
+                scope["path"],
+                httpx.Headers(headers),
+                body,
+                scope["query_string"].decode(),
             )
             data = json.dumps(payload).encode()
             await send(
@@ -183,18 +201,18 @@ class FakeSyncServer:
     # Behavior.
 
     def handle(
-        self, method: str, path: str, headers: httpx.Headers, body: bytes
+        self, method: str, path: str, headers: httpx.Headers, body: bytes, query: str = ""
     ) -> tuple[int, dict]:
         with self._lock:
             self._slow = False
-            result = self._route(method, path, headers, body)
+            result = self._route(method, path, headers, body, query)
             slow, self._slow = self._slow, False
         if slow:  # after the commit and outside the lock, like a server stalled mid-response
             time.sleep(self.slow_seconds)
         return result
 
     def _route(
-        self, method: str, path: str, headers: httpx.Headers, body: bytes
+        self, method: str, path: str, headers: httpx.Headers, body: bytes, query: str
     ) -> tuple[int, dict]:
         if (
             self.revoked
@@ -203,40 +221,48 @@ class FakeSyncServer:
         ):
             return self._log("auth", None, 401, {"error": "device_unauthorized"})
         if method == "PUT" and (match := ASSET_PATH.fullmatch(path)):
-            return self._put_asset(match.group(1), body)
+            role = parse_qs(query).get("role", [""])[0]
+            return self._put_asset(match.group(1), role, headers.get("content-type", ""), body)
         if method == "POST" and path == "/v1/edge/sync":
             return self._sync(headers["x-device-id"], body)
         return self._log("other", path, 404, {"error": "not_found"})
 
-    def _put_asset(self, declared: str, body: bytes) -> tuple[int, dict]:
-        if not DIGEST.fullmatch(declared):
-            return self._log("asset", declared, 422, {"error": "invalid_digest"})
+    def _put_asset(
+        self, declared: str, role: str, content_type: str, body: bytes
+    ) -> tuple[int, dict]:
+        if not DIGEST.fullmatch(declared) or role not in ("rgb", "nir"):
+            return self._log("asset", declared, 422, _error("validation_error"))
+        if not content_type.startswith("image/"):
+            return self._log("asset", declared, 415, _error("unsupported_media_type"))
         if hashlib.sha256(body).hexdigest() != declared:
-            return self._log("asset", declared, 422, {"error": "asset_hash_mismatch"})
-        self._db.execute("INSERT OR IGNORE INTO assets VALUES (?, ?)", (declared, len(body)))
-        return self._log("asset", declared, 200, {"sha256": declared, "stored": True})
+            return self._log("asset", declared, 422, _error("hash_mismatch"))
+        cursor = self._db.execute(
+            "INSERT OR IGNORE INTO assets VALUES (?, ?)", (declared, len(body))
+        )
+        status = 201 if cursor.rowcount else 200
+        return self._log("asset", declared, status, {"sha256": declared, "byte_size": len(body)})
 
     def _sync(self, device_id: str, raw: bytes) -> tuple[int, dict]:
         try:
             body = json.loads(raw)
         except ValueError:
-            return self._log("sync", None, 422, {"error": "invalid_json"})
-        if not isinstance(body, dict):
-            return self._log("sync", None, 422, {"error": "invalid_body"})
-        key = body.get("idempotency_key")
+            return self._log("sync", None, 422, _error("validation_error"))
         problem = _validate(body)
         if problem:
-            return self._log("sync", key, 422, {"error": problem, "idempotency_key": key})
-        declared = body["payload_sha256"]
-        if hashlib.sha256(canonical_payload(body).encode()).hexdigest() != declared:
-            return self._log("sync", key, 422, {"error": "payload_digest_mismatch"})
+            key = body.get("idempotency_key") if isinstance(body, dict) else None
+            return self._log("sync", key, 422, _error(problem))
+        key, declared, payload = body["idempotency_key"], body["payload_sha256"], body["payload"]
+        if event_digest(body["event_type"], payload) != declared:
+            return self._log("sync", key, 422, _error("payload_digest_mismatch"))
+        if payload["device_id"] != device_id:
+            return self._log("sync", key, 403, _error("forbidden"))
 
         fault = self._take_any("sync_server_error", "sync_unverified_ack", "sync_slow_after_commit")
         if fault == "sync_server_error":
-            return self._log("sync", key, 503, {"error": "injected_server_error"})
+            return self._log("sync", key, 503, _error("injected_server_error"))
 
         existing = self._db.execute(
-            "SELECT payload_sha256 FROM receipts WHERE idempotency_key = ?", (key,)
+            "SELECT payload_sha256, receipt_id FROM receipts WHERE idempotency_key = ?", (key,)
         ).fetchone()
         if existing and existing[0] != declared:
             self._db.execute(
@@ -248,21 +274,22 @@ class FakeSyncServer:
                 "sync",
                 key,
                 409,
-                {
-                    "error": "idempotency_digest_conflict",
-                    "idempotency_key": key,
-                    "expected_payload_sha256": existing[0],
-                    "received_payload_sha256": declared,
-                    "disposition": "quarantined_for_operator_review",
-                },
+                _error(
+                    "idempotency_digest_conflict",
+                    idempotency_key=key,
+                    expected_payload_sha256=existing[0],
+                    received_payload_sha256=declared,
+                    disposition="quarantined_for_operator_review",
+                ),
             )
+        receipt_id = existing[1] if existing else str(uuid.uuid4())
         if not existing:
-            missing = [a["sha256"] for a in body["assets"] if a["sha256"] not in self.assets()]
-            if missing:
-                return self._log("sync", key, 422, {"error": "missing_asset", "assets": missing})
+            digests = [payload["rgb_sha256"], payload["nir_sha256"]]
+            if any(d is not None and d not in self.assets() for d in digests):
+                return self._log("sync", key, 422, _error("missing_dependency"))
             self._db.execute(
-                "INSERT INTO receipts VALUES (?, ?, ?, ?, ?)",
-                (key, declared, body["image_pair_id"], device_id, time.time()),
+                "INSERT INTO receipts VALUES (?, ?, ?, ?, ?, ?)",
+                (key, declared, payload["image_pair_id"], device_id, time.time(), receipt_id),
             )  # autocommit: the receipt is durable before the response is built
 
         verified = fault != "sync_unverified_ack"
@@ -270,14 +297,18 @@ class FakeSyncServer:
         return self._log(
             "sync",
             key,
-            200,
+            200 if existing else 201,
             {
-                "status": "acknowledged_replay" if existing else "acknowledged",
+                "status": "acknowledged_replay" if existing else "committed",
+                "receipt_id": receipt_id,
+                "device_id": device_id,
                 "idempotency_key": key,
                 "payload_sha256": declared,
+                "event_type": EVENT_TYPE,
+                "image_pair_id": payload["image_pair_id"],
+                "run_id": None,
                 "durable_commit_verified": verified,
                 "assets_checksum_verified": verified,
-                "image_pair_id": body["image_pair_id"],
             },
         )
 
@@ -301,29 +332,33 @@ class FakeSyncServer:
         return None
 
 
-def _validate(body: dict) -> str:
-    if body.get("event_type") != "capture_pair_upload":
+def _error(code: str, **details: object) -> dict:
+    """api-server's ``ErrorEnvelope`` (without a request id)."""
+    return {"error": code, "message": code, "request_id": None, "details": details}
+
+
+def _has_float(value: object) -> bool:
+    if isinstance(value, dict):
+        return any(_has_float(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_float(v) for v in value)
+    return isinstance(value, float)
+
+
+def _validate(body: object) -> str:
+    if not isinstance(body, dict) or set(body) != REQUEST_KEYS:
+        return "validation_error"
+    if body["event_type"] != EVENT_TYPE:
         return "unsupported_event_type"
-    if not isinstance(body.get("idempotency_key"), str) or not body["idempotency_key"]:
-        return "missing_idempotency_key"
-    if not isinstance(body.get("payload_sha256"), str) or not DIGEST.fullmatch(
-        body["payload_sha256"]
-    ):
-        return "invalid_payload_sha256"
-    if not isinstance(body.get("image_pair_id"), str):
-        return "missing_image_pair_id"
-    if body.get("run_id", "absent") is not None:
-        return "run_id_must_be_null"
-    assets = body.get("assets")
-    if (
-        not isinstance(assets, list)
-        or not all(isinstance(a, dict) for a in assets)
-        or [a.get("kind") for a in assets] != ASSET_KINDS
-        or not all(
-            isinstance(a.get("sha256"), str) and DIGEST.fullmatch(a["sha256"]) for a in assets
-        )
-    ):
-        return "invalid_asset_list"
+    if not isinstance(body["idempotency_key"], str) or not 1 <= len(body["idempotency_key"]) <= 255:
+        return "validation_error"
+    if not isinstance(body["payload_sha256"], str) or not DIGEST.fullmatch(body["payload_sha256"]):
+        return "validation_error"
+    payload = body["payload"]
+    if not isinstance(payload, dict) or set(payload) != PAYLOAD_KEYS or _has_float(payload):
+        return "validation_error"
+    if not isinstance(payload["rgb_sha256"], str) or not DIGEST.fullmatch(payload["rgb_sha256"]):
+        return "validation_error"
     return ""
 
 

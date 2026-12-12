@@ -93,8 +93,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description=(
             f"Proposed /local contract v{LOCAL_API_VERSION}: the accepted v{ACCEPTED_API_VERSION} "
             "(Project Owner decision with an owner exception for Shared Edge and kiosk-ui "
-            "agreement) plus GET /local/sync/status (v0.2.0) and the device credential state "
-            "(v0.3.0). Sessions, pairs and training captures persist locally from a synthetic "
+            "agreement) plus GET /local/sync/status (v0.2.0), the device credential state "
+            "(v0.3.0) and a session's api-server sampleId, which captures need (v0.4.0). "
+            "Sessions, pairs and training captures persist locally from a synthetic "
             "simulated or dataset-replay capture backend, after Capture QC through the pinned "
             "grainvision_core (failures are not stored). Registration reads the credential "
             "enrolled at the device console, which never crosses this API; regions and settings "

@@ -72,7 +72,7 @@ def test_kill_mid_sync_resumes_without_duplicates_or_early_ack(tmp_path, server,
             assert (row.status, row.retry_count) == ("acknowledged", 2)
             assert server.receipts() == [(key, row.payload_sha256)]  # exactly one
             assert server.quarantined() == []
-            assert all(status == 200 for _, _, status in server.requests())
+            assert all(status in (200, 201) for _, _, status in server.requests())
             with Session(engine) as db:
                 assert check(db, blobs)[0] == []
         finally:

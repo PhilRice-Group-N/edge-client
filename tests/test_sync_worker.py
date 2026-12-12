@@ -12,12 +12,12 @@ from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from edge.storage.models import SyncOutbox
+from edge.storage.models import ImagePair, SyncOutbox
 from edge.sync.client import SyncClient
 from edge.sync.fake_server import FakeSyncServer
 from edge.sync.status import queue_status
 from edge.sync.worker import Backoff, OutboxWorker
-from tests.sync_support import DEFAULT_TOKEN, DEVICE_ID, FakeClock, outbox_row, queue_pair
+from tests.sync_support import DEFAULT_TOKEN, DEVICE_ID, PNG, FakeClock, outbox_row, queue_pair
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def sync_requests(server):
     return [status for _, _, status in server.requests("sync")]
 
 
-def test_uploads_assets_then_acknowledges_on_a_durable_200(storage, server, worker):
+def test_uploads_assets_then_acknowledges_on_a_durable_201(storage, server, worker):
     engine, blobs = storage
     key = queue_pair(engine, blobs)
 
@@ -64,7 +64,7 @@ def test_uploads_assets_then_acknowledges_on_a_durable_200(storage, server, work
     assert (row.status, row.retry_count, row.last_error) == ("acknowledged", 1, None)
     assert row.acknowledged_at is not None
     assert server.receipts() == [(key, row.payload_sha256)]
-    assert server.assets() == {hashlib.sha256(data).hexdigest() for data in (b"rgb", b"nir")}
+    assert server.assets() == {hashlib.sha256(PNG + data).hexdigest() for data in (b"rgb", b"nir")}
     kinds = [kind for kind, _, _ in server.requests()]
     assert kinds == ["asset", "asset", "sync"]  # assets before the event
     assert worker.connection == "online"
@@ -140,7 +140,7 @@ def test_timeout_after_server_commit_is_not_acknowledged_until_the_replay(
     row = outbox_row(engine, key)
     assert row.status == "acknowledged"
     assert server.receipts() == [(key, row.payload_sha256)]  # no duplicate
-    assert sync_requests(server) == [200, 200]
+    assert sync_requests(server) == [201, 200]  # committed, then acknowledged_replay
 
 
 def test_replay_resends_byte_identical_requests(storage, server, clock):
@@ -207,7 +207,10 @@ def test_digest_conflict_quarantines_and_halts(storage, server, worker, clock):
 
     row = outbox_row(engine, key)
     assert row.status == "quarantined_conflict"
-    assert json.loads(row.server_response)["disposition"] == "quarantined_for_operator_review"
+    assert (
+        json.loads(row.server_response)["details"]["disposition"]
+        == "quarantined_for_operator_review"
+    )
     assert server.quarantined() == [(key, "9" * 64, row.payload_sha256)]
 
     clock.advance(10**6)
@@ -223,13 +226,14 @@ def test_validation_error_becomes_a_visible_failed_state(storage, server, worker
     engine, blobs = storage
     key = queue_pair(engine, blobs)
     row = outbox_row(engine, key)
-    document = json.loads(row.payload) | {"event_type": "run_upload"}  # unsupported here
-    payload = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    digest = "7" * 64
+    document = {"event_type": "run_upload", "idempotency_key": key, "payload_sha256": digest}
+    payload = json.dumps(document | {"payload": {}})  # an event type the server does not take
     with Session(engine) as db:
         db.execute(
             update(SyncOutbox)
             .where(SyncOutbox.id == row.id)
-            .values(payload=payload, payload_sha256=hashlib.sha256(payload.encode()).hexdigest())
+            .values(payload=payload, payload_sha256=digest)
         )
         db.commit()
 
@@ -247,7 +251,7 @@ def test_validation_error_becomes_a_visible_failed_state(storage, server, worker
 def test_a_missing_local_blob_fails_visibly_without_uploading(storage, server, worker):
     engine, blobs = storage
     key = queue_pair(engine, blobs)
-    path = blobs.path(hashlib.sha256(b"nir").hexdigest())
+    path = blobs.path(hashlib.sha256(PNG + b"nir").hexdigest())
     path.chmod(0o600)
     path.unlink()
 
@@ -257,6 +261,22 @@ def test_a_missing_local_blob_fails_visibly_without_uploading(storage, server, w
     assert row.status == "failed"
     assert row.last_error.endswith("is missing")
     assert server.requests("sync") == []
+
+
+def test_a_pair_without_a_sample_fails_at_sync_and_keeps_its_data(storage, server, worker):
+    engine, blobs = storage
+    key = queue_pair(engine, blobs)
+    with Session(engine) as db:  # captured offline before any sample was chosen
+        db.execute(update(ImagePair).values(sample_id=None))
+        db.commit()
+
+    worker.run_once()
+
+    row = outbox_row(engine, key)
+    assert (row.status, row.payload) == ("failed", None)
+    assert row.last_error == "cannot build payload: the pair has no sample"
+    assert server.requests() == []
+    assert blobs.path(hashlib.sha256(PNG + b"rgb").hexdigest()).exists()
 
 
 def test_due_entries_go_oldest_first(storage, server, worker, clock):
@@ -409,8 +429,8 @@ def test_a_local_read_error_does_not_mark_the_server_offline(storage, server, wo
     worker.run_once()
     assert worker.connection == "online"
     key = queue_pair(engine, blobs, rgb=b"r9", nir=b"n9")
-    blobs.path(hashlib.sha256(b"n9").hexdigest()).chmod(0o600)
-    blobs.path(hashlib.sha256(b"n9").hexdigest()).unlink()
+    blobs.path(hashlib.sha256(PNG + b"n9").hexdigest()).chmod(0o600)
+    blobs.path(hashlib.sha256(PNG + b"n9").hexdigest()).unlink()
     worker.run_once()
     assert outbox_row(engine, key).status == "failed"
     assert worker.connection == "online"

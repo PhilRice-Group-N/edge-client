@@ -22,6 +22,7 @@ REQUESTS = {
         "operatorName": "  Operator  ",
         "name": "  Example  ",
         "variety": "  Rice  ",
+        "sampleId": "5a3b1e00-0000-4000-8000-000000000001",
     },
     "settings.saveConfig": {"edgeMode": "training"},
 }

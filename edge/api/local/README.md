@@ -1,4 +1,13 @@
-# `/local` contract v0.1.0 (accepted), v0.2.0 and v0.3.0 (proposed)
+# `/local` contract v0.1.0 (accepted), v0.2.0, v0.3.0 and v0.4.0 (proposed)
+
+**v0.4.0 (proposed, EDGE-M2-02 #13)** builds on v0.3.0 so pairs can sync to api-server, which
+files every pair under a pre-registered sample. `sessions.create` takes an optional `sampleId`
+(UUID; the TypeScript input gains `sampleId?: string | null`). The edge checks only its form: an
+unknown sample surfaces as a `failed` sync entry, since OD-16 (offline lot registration) is
+open and there is no local sample list yet. Capture never needs a sample, so offline capture
+keeps working: a pair captured into a session without one (or a training pair without
+`GV_EDGE_TRAINING_SAMPLE_ID`) is stored, and its sync entry becomes `failed`, data kept. The
+served schema carries `info.version` `0.4.0`.
 
 **v0.3.0 (proposed, EDGE-M2-01 #12)** builds on v0.2.0 for device credentials (OD-17 (a)).
 Credentials are provisioned by the server and enrolled at the device console

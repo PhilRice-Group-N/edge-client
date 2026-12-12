@@ -1,5 +1,5 @@
-"""Local contract v0.3.0 (proposed): the accepted v0.1.0, the sync queue status (#8) and the
-device credential state (#12).
+"""Local contract v0.4.0 (proposed): the accepted v0.1.0, the sync queue status (#8), the
+device credential state (#12) and the session's api-server sample (#13).
 
 Sessions, pairs, training, media and local stats use local storage and the capture backend
 (EDGE-M1-03 #6). Registration reads the credential enrolled at the device console (#12); the
@@ -28,6 +28,7 @@ from edge.hal import CaptureBusy, CaptureFailed
 from edge.qc import CaptureQcFailed
 from edge.sessions import TRAINING_SESSION_ID, SessionClosed, SessionNotFound
 from edge.storage.models import CaptureSession, ImagePair
+from edge.sync.client import media_type
 from edge.sync.status import queue_status
 
 logger = logging.getLogger(__name__)
@@ -309,6 +310,7 @@ def create_session(body: s.CreateSessionRequest, db: DbDep):
     now = datetime.now().astimezone()
     base = re.sub(r"[^A-Za-z0-9._-]", "-", re.sub(r"\s+", "-", body.variety or "Session"))
     session = CaptureSession(
+        sample_id=body.sample_id,
         name=body.name,
         operator_name=body.operator_name,
         variety=body.variety,
@@ -398,7 +400,13 @@ def training_capture(request: Request, db: DbDep):
     state = request.app.state
     try:
         pair, index = capture_into(
-            db, state.blobs, state.backend, state.qc, TRAINING_SESSION_ID, training=True
+            db,
+            state.blobs,
+            state.backend,
+            state.qc,
+            TRAINING_SESSION_ID,
+            training=True,
+            training_sample_id=state.settings.training_sample_id,
         )
     except CaptureQcFailed as exc:
         raise qc_failed(exc) from None
@@ -491,13 +499,3 @@ def media(
     except FileNotFoundError:
         raise LocalApiError(404, Code.NOT_FOUND, "Media not found") from None
     return StarletteResponse(data, media_type=media_type(data), headers=MEDIA_HEADERS)
-
-
-def media_type(data: bytes) -> str:
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.lstrip().startswith((b"<svg", b"<?xml")):
-        return "image/svg+xml"
-    return "application/octet-stream"

@@ -1,9 +1,11 @@
 """Shared helpers for the sync tests."""
 
+import socket
 import threading
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import uvicorn
 from sqlalchemy.orm import Session
@@ -13,6 +15,10 @@ from edge.storage.repository import create_session, record_pair
 from edge.sync.fake_server import DEFAULT_DEVICE_ID, DEFAULT_TOKEN, FakeSyncServer
 
 DEVICE_ID = DEFAULT_DEVICE_ID
+SAMPLE_ID = UUID(
+    "5a3b1e00-0000-4000-8000-000000000001"
+)  # synthetic; the fake server has no registry
+PNG = b"\x89PNG\r\n\x1a\n"  # the magic is enough for the fake server, which does not decode
 
 
 class FakeClock:
@@ -29,15 +35,17 @@ class FakeClock:
 
 
 def queue_pair(engine, blobs, *, held: bool = False, rgb: bytes = b"rgb", nir: bytes = b"nir"):
-    """Record one synthetic pair and return its outbox row's idempotency key."""
+    """Record one synthetic pair (PNG-labelled) and return its outbox row's idempotency key."""
     with Session(engine) as db:
-        session = create_session(db, name="Sync", storage_label="sync")
+        session = create_session(db, name="Sync", storage_label="sync", sample_id=SAMPLE_ID)
         pair = record_pair(
             db,
             blobs,
             session_id=session.id,
-            rgb=rgb,
-            nir=nir,
+            sample_id=SAMPLE_ID,
+            position=1,
+            rgb=PNG + rgb,
+            nir=PNG + nir,
             capture_source="dataset_replay",
             is_synthetic=True,
             held=held,
@@ -51,10 +59,18 @@ def outbox_row(engine, key: str) -> SyncOutbox:
         return db.query(SyncOutbox).filter_by(idempotency_key=key).one()
 
 
+def free_port() -> int:
+    """A loopback port nothing listens on (yet); also used by ``scripts/e2e_sync.py``."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 @contextmanager
-def serve(server: FakeSyncServer):
-    """Serve the fake server over a real loopback socket; yield its base URL."""
-    config = uvicorn.Config(server.asgi(), host="127.0.0.1", port=0, log_level="warning")
+def serve(server):
+    """Serve the fake server (or any ASGI app) over a real loopback socket; yield its base URL."""
+    app = server.asgi() if isinstance(server, FakeSyncServer) else server
+    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     runner = uvicorn.Server(config)
     thread = threading.Thread(target=runner.run, daemon=True)
     thread.start()
@@ -71,4 +87,14 @@ def serve(server: FakeSyncServer):
         thread.join(10)
 
 
-__all__ = ["DEFAULT_TOKEN", "DEVICE_ID", "FakeClock", "outbox_row", "queue_pair", "serve"]
+__all__ = [
+    "DEFAULT_TOKEN",
+    "DEVICE_ID",
+    "PNG",
+    "SAMPLE_ID",
+    "FakeClock",
+    "free_port",
+    "outbox_row",
+    "queue_pair",
+    "serve",
+]
