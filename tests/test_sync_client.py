@@ -116,6 +116,26 @@ def test_an_unverified_receipt_is_never_an_ack(body, status):
     assert result.detail.startswith(f"unverified {status}")
 
 
+@pytest.mark.parametrize(("status", "word"), [(200, "committed"), (201, "acknowledged_replay")])
+def test_the_receipt_status_must_match_the_http_status(status, word):
+    result = post(lambda r: httpx.Response(status, json=RECEIPT | {"status": word}))
+    assert result.outcome is Outcome.TRANSIENT
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        RECEIPT | {"payload_sha256": DIGEST.upper()},
+        RECEIPT | {"idempotency_key": KEY.upper()},
+        RECEIPT | {"event_type": "CAPTURE_PAIR_UPLOAD"},
+        RECEIPT | {"device_id": None},
+        RECEIPT | {"image_pair_id": ["10000000-0000-4000-8000-000000000004"]},
+    ],
+)
+def test_non_uuid_echoes_must_match_exactly_and_be_strings(body):
+    assert post(lambda r: httpx.Response(201, json=body)).outcome is Outcome.TRANSIENT
+
+
 def test_non_json_2xx_is_not_an_ack():
     assert post(lambda r: httpx.Response(201, text="OK")).outcome is Outcome.TRANSIENT
 
@@ -213,6 +233,29 @@ def test_asset_errors_are_rejected(status):
     client.close()
     assert (result.outcome, result.status_code) == (Outcome.REJECTED, status)
     assert result.body
+
+
+def test_asset_403_pauses_sync_instead_of_failing_the_entry():
+    client = client_for(lambda r: httpx.Response(403, json={"error": "forbidden"}))
+    result = client.upload_asset("a" * 64, PNG, "rgb")
+    client.close()
+    assert (result.outcome, result.status_code, result.body) == (Outcome.UNAUTHORIZED, 403, None)
+
+
+def test_list_samples_returns_one_page():
+    seen = []
+    page = {"items": [{"sample_id": PAYLOAD["sample_id"]}], "next_after": None}
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=page)
+
+    client = client_for(handler)
+    assert client.list_samples(after="c1", limit=5) == page
+    client.close()
+    assert seen[0].url.path == "/v1/edge/samples"
+    assert dict(seen[0].url.params) == {"limit": "5", "after": "c1"}
+    assert seen[0].headers["X-Device-ID"] == DEVICE
 
 
 def test_only_network_and_timeout_failures_are_transport_failures():

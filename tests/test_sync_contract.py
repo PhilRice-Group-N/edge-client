@@ -16,16 +16,11 @@ import pytest
 from grainvision_core import canonical_json_bytes
 
 from edge.sessions import TRAINING_SESSION_ID
+from edge.storage.check import stored_body_problem
 from edge.storage.models import CaptureSession, ImagePair
 from edge.sync.client import Outcome, SyncClient
 from edge.sync.fake_server import PAYLOAD_KEYS, REQUEST_KEYS
-from edge.sync.payload import (
-    EVENT_TYPE,
-    capture_pair_payload,
-    event_digest,
-    request_body,
-    stored_body_problem,
-)
+from edge.sync.payload import EVENT_TYPE, capture_pair_payload, event_digest, request_body
 
 VECTOR = json.loads((Path(__file__).parent / "contracts" / "edge_sync_vectors.json").read_bytes())
 SERVER_REQUEST_KEYS = {"event_type", "idempotency_key", "payload_sha256", "payload"}
@@ -142,9 +137,12 @@ def test_floats_are_refused_before_anything_is_stored():
         request_body("k", VECTOR["payload"] | {"camera_telemetry": {"gain": 1.5}})
 
 
-@pytest.mark.parametrize(("field", "reason"), [("sample_id", "no sample"), ("position", "slot")])
-def test_a_pair_without_a_sample_or_slot_cannot_be_mapped(field, reason):
-    session, pair = stored_pair(**{field: None})
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [("sample_id", None, "no sample"), ("position", None, "slot"), ("position", 0, "slot")],
+)
+def test_a_pair_without_a_sample_or_slot_cannot_be_mapped(field, value, reason):
+    session, pair = stored_pair(**{field: value})
     with pytest.raises(ValueError, match=reason):
         capture_pair_payload(session, pair, DEVICE)
 

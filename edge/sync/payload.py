@@ -8,7 +8,6 @@ server's vector.
 """
 
 import hashlib
-import json
 from datetime import UTC, datetime
 from uuid import UUID, uuid5
 
@@ -57,7 +56,7 @@ def capture_pair_payload(session: CaptureSession, pair: ImagePair, device_id: st
     """Map a stored pair to the server's ``EdgePayload``. Raises ``ValueError`` if it cannot."""
     if pair.sample_id is None:
         raise ValueError("the pair has no sample")
-    if pair.position is None:
+    if pair.position is None or pair.position < 1:  # frame_index must never go negative
         raise ValueError("the pair has no slot")
     session_id = session.id
     if session.id == TRAINING_SESSION_ID:
@@ -92,15 +91,3 @@ def capture_pair_payload(session: CaptureSession, pair: ImagePair, device_id: st
         "rgb_sha256": pair.rgb_sha256,
         "nir_sha256": pair.nir_sha256,
     }
-
-
-def stored_body_problem(body: str, payload_sha256: str) -> str:
-    """Why a stored body does not match its digest, or ``""``; for ``edge.storage.check``."""
-    try:
-        document = json.loads(body)
-        digest = event_digest(document["event_type"], document["payload"])
-    except (ValueError, KeyError, TypeError):
-        return "body is not a sync request"
-    if digest != payload_sha256 or document.get("payload_sha256") != payload_sha256:
-        return "body does not match payload_sha256"
-    return ""

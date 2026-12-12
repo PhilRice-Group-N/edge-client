@@ -16,7 +16,6 @@ import argparse
 import json
 import os
 import secrets
-import socket
 import subprocess
 import sys
 import time
@@ -25,6 +24,9 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # run as a script: make the repo's tests package importable
+from tests.sync_support import free_port  # noqa: E402
+
 DB = "/app/var/api.db"  # inside the container; /app/var belongs to the image's user
 
 
@@ -40,12 +42,6 @@ def commit(path: Path) -> str:
     except (subprocess.CalledProcessError, FileNotFoundError):
         marker = path / "SOURCE_COMMIT"  # an exported tree (git archive) records it here
         return marker.read_text().strip() if marker.is_file() else "unknown"
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def wait_healthy(url: str, seconds: float = 60) -> None:

@@ -1957,7 +1957,6 @@
     },
     "/local/training/pairs": {
       "post": {
-        "description": "v0.4.0: 422 `invalid` when no training sample is configured.",
         "operationId": "training_capturePair",
         "responses": {
           "201": {
@@ -1986,14 +1985,6 @@
                     "value": {
                       "error": {
                         "code": "capture_qc_failed",
-                        "message": "Request failed"
-                      }
-                    }
-                  },
-                  "invalid": {
-                    "value": {
-                      "error": {
-                        "code": "invalid",
                         "message": "Request failed"
                       }
                     }

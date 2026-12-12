@@ -12,7 +12,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from edge.storage.models import SyncOutbox
+from edge.storage.models import ImagePair, SyncOutbox
 from edge.sync.client import SyncClient
 from edge.sync.fake_server import FakeSyncServer
 from edge.sync.status import queue_status
@@ -261,6 +261,22 @@ def test_a_missing_local_blob_fails_visibly_without_uploading(storage, server, w
     assert row.status == "failed"
     assert row.last_error.endswith("is missing")
     assert server.requests("sync") == []
+
+
+def test_a_pair_without_a_sample_fails_at_sync_and_keeps_its_data(storage, server, worker):
+    engine, blobs = storage
+    key = queue_pair(engine, blobs)
+    with Session(engine) as db:  # captured offline before any sample was chosen
+        db.execute(update(ImagePair).values(sample_id=None))
+        db.commit()
+
+    worker.run_once()
+
+    row = outbox_row(engine, key)
+    assert (row.status, row.payload) == ("failed", None)
+    assert row.last_error == "cannot build payload: the pair has no sample"
+    assert server.requests() == []
+    assert blobs.path(hashlib.sha256(PNG + b"rgb").hexdigest()).exists()
 
 
 def test_due_entries_go_oldest_first(storage, server, worker, clock):

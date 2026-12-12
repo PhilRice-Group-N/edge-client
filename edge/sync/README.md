@@ -43,7 +43,7 @@ change there means a change here.
 | `GV_EDGE_SYNC_URL` | Starts the worker if a device is enrolled. `https://`, or `http://` on a loopback address only. Unset: entries stay queued |
 | `GV_EDGE_SYNC_TIMEOUT_SECONDS` | Per request (default 30; connect is capped at 5) |
 | `GV_EDGE_SYNC_BACKOFF_BASE_SECONDS`, `..._CAP_SECONDS` | Backoff (defaults 2 and 300) |
-| `GV_EDGE_TRAINING_SAMPLE_ID` | api-server sample for training pairs; unset refuses training captures (shortcut until OD-16) |
+| `GV_EDGE_TRAINING_SAMPLE_ID` | api-server sample for training pairs; unset, training pairs are stored but fail to sync (shortcut until OD-16) |
 
 Against the fake server:
 
@@ -72,22 +72,26 @@ up at the worker's next idle poll (30 s).
 - **Acknowledged only on proof.** A row becomes `acknowledged` only on a `201 committed` or
   `200 acknowledged_replay` receipt that echoes this device, its `idempotency_key`,
   `payload_sha256`, `image_pair_id` and `event_type`, with `durable_commit_verified` and
-  `assets_checksum_verified` both `true`. Any other `2xx` is retried.
+  `assets_checksum_verified` both `true`. The word must match the HTTP status, every echo
+  must be a string, and only the UUID echoes (`device_id`, `image_pair_id`) are compared
+  without case. Any other `2xx` is retried.
 - **No startup recovery step.** If the server committed but the edge died or timed out before
   recording it, the next attempt resends the same request and the server answers
   `acknowledged_replay`.
 - **Halting states.** A `409` sets `quarantined_conflict` (`idempotency_digest_conflict`, which
   the server also quarantines, or `immutable_record`). A `400`/`403`/`413`/`415`/`422`, a
   missing or corrupt local blob, or a pair that cannot be mapped (no sample) sets `failed`.
-  A `403` is about the entry (e.g. another device's session): device auth only answers `401`. Both stop retries and keep the server's body in
+  A `403` on the sync post is about the entry (e.g. another device's session): device auth
+  only answers `401`. A pair stored without a sample (OD-16 is open, so capture never needs
+  one) fails here too, its data kept. Both stop retries and keep the server's body in
   `server_response` for operator review. Releasing them is an operator action that does not
   exist yet.
 - **Transient by default.** Timeouts, network errors, `5xx`, unverified `200`s and a local blob that cannot be read right now (e.g. locked
   by a scanner) keep the row `pending` with `last_error`.
 - **Backoff.** Exponential with equal jitter: attempt *n* waits between *c*/2 and *c*, where
   *c* = min(cap, base·2ⁿ⁻¹).
-- **A refused credential pauses sync.** `401` (revoked, expired, spoofed or mismatched)
-  leaves the entry `pending` and stops the worker claiming entries; nothing is deleted or
+- **A refused credential pauses sync.** `401` (revoked, expired, spoofed or mismatched), or
+  a `403` on an asset upload (an asset has no owner, so it is about the device), leaves the entry `pending` and stops the worker claiming entries; nothing is deleted or
   failed. Status reports `device: unauthorized`. Enroll the new credential and restart.
 - **One worker per data directory.** Nothing claims rows across processes.
 - Local data is never deleted.
@@ -119,7 +123,7 @@ consumed one per request: `asset_drop`, `sync_drop_before_commit`,
 ## Fault-injection results (QA-API-05)
 
 Recorded 2026-12-12 on Windows 11 with Python 3.12 against the fake server; rerun for the v1
-wire format (#13): `pytest tests/test_sync_*.py` gave 110 passed. A process kill keeps the OS page cache, so **this does
+wire format (#13): `pytest tests/test_sync_*.py` gave 121 passed. A process kill keeps the OS page cache, so **this does
 not prove power-loss safety**; that stays with the hardware procedure in
 `edge/storage/README.md`.
 
@@ -155,7 +159,7 @@ api-server commits, and removes the container.
 
 Recorded 2026-12-12 on Windows 11, Python 3.12.10, Docker 29.6.2, against api-server
 `294bd001e78934015596a4fb3bdaa1080ca51c29` (image
-`sha256:c428bb01a895d33139b08ec8aa9207f5ca8cb9450e28627f1b6e6edddc4d5812`): 9 passed.
+`sha256:c428bb01a895d33139b08ec8aa9207f5ca8cb9450e28627f1b6e6edddc4d5812`): 11 passed.
 
 | Acceptance | Test | Result |
 |---|---|---|
@@ -164,6 +168,8 @@ Recorded 2026-12-12 on Windows 11, Python 3.12.10, Docker 29.6.2, against api-se
 | A `409` is quarantined on both sides | `test_a_changed_payload_under_the_same_key_is_quarantined_on_both_sides` | local `quarantined_conflict`; server `sync_conflicts` row `pending`; retries halt |
 | An interrupted upload is never acknowledged; disconnect then reconnect | `test_disconnect_and_an_interrupted_upload_never_ack_and_reconnect_delivers_once` | offline: `pending`; response cut after the server commit: `pending`; reconnect: `200` replay, one receipt |
 | Training pairs | `test_training_pairs_land_in_a_device_owned_session_under_the_training_sample` | device-owned session under the training sample |
+| `GET /v1/edge/samples` | `test_the_device_lists_the_seeded_samples` | both seeded samples listed (client method only; no local cache until OD-16) |
+| Unknown sample surfaces as `422` | `test_an_unknown_sample_fails_visibly_with_missing_dependency` | `422 missing_dependency`; local `failed` with the body kept; nothing stored server-side |
 
 The server's rows are read directly from its SQLite database in the container. Not covered:
 PostgreSQL, the kiosk UI (#9), real hardware, and a process kill against the real server (the

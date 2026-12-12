@@ -162,14 +162,21 @@ def test_rejected_capture_does_not_consume_a_replay_pair(tmp_path, storage):
             capture_pair(db, blobs, backend, QC, uuid4())
         with pytest.raises(sessions.SessionClosed):
             capture_pair(db, blobs, backend, QC, closed.id)
-        unsampled = create_session(db, name="NoSample", storage_label="no-sample")
-        with pytest.raises(sessions.SampleMissing):
-            capture_pair(db, blobs, backend, QC, unsampled.id)
-        with pytest.raises(sessions.SampleMissing):
-            capture_pair(db, blobs, backend, QC, sessions.TRAINING_SESSION_ID, training=True)
         open_ = create_session(db, name="Open", storage_label="open", sample_id=SAMPLE)
         pair, _ = capture_pair(db, blobs, backend, QC, open_.id)
         assert pair.provenance["replay"]["pair_index"] == 1
+
+
+def test_capture_without_a_sample_is_stored_offline(tmp_path, storage):
+    # OD-16 is open: capture must not need a sample; the sync entry fails later, data kept.
+    engine, blobs = storage
+    backend = DatasetReplayBackend(write_synthetic_manifest(tmp_path / "set", count=2))
+    with Db(engine) as db:
+        unsampled = create_session(db, name="NoSample", storage_label="no-sample")
+        pair, _ = capture_pair(db, blobs, backend, QC, unsampled.id)
+        assert pair.sample_id is None
+        pair, _ = capture_pair(db, blobs, backend, QC, sessions.TRAINING_SESSION_ID, training=True)
+        assert pair.sample_id is None
 
 
 def test_discard_waiting_on_a_capture_cannot_break_its_result(storage):

@@ -6,17 +6,18 @@ seeds it and runs this file. The server's rows are read straight from its SQLite
 
 Acceptance: pairs appear server-side under the right device and sample; an identical replay
 returns 200 with no duplicate; a 409 is quarantined on both sides; an interrupted upload is never
-acknowledged, and a disconnect then reconnect delivers exactly one receipt.
+acknowledged, and a disconnect then reconnect delivers exactly one receipt; the device can list
+the registered samples, and a pair under an unknown sample fails visibly (422
+``missing_dependency``).
 """
 
 import json
 import os
 import random
-import socket
 import subprocess
 import sys
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import anyio
 import anyio.to_thread
@@ -33,7 +34,7 @@ from edge.storage.repository import create_session, record_pair
 from edge.sync.client import SyncClient
 from edge.sync.payload import capture_pair_payload, request_body
 from edge.sync.worker import Backoff, OutboxWorker
-from tests.sync_support import FakeClock, outbox_row, serve
+from tests.sync_support import FakeClock, free_port, outbox_row, serve
 
 URL = os.environ.get("GV_EDGE_IT_API_URL")
 DB = os.environ.get("GV_EDGE_IT_API_DB")
@@ -83,14 +84,16 @@ def png(image: np.ndarray) -> bytes:
     return cv2.imencode(".png", image)[1].tobytes()
 
 
-def capture(engine, blobs, *, training: bool = False) -> tuple[str, ImagePair]:
+def capture(
+    engine, blobs, *, training: bool = False, sample: UUID | None = None
+) -> tuple[str, ImagePair]:
     """Store one synthetic pair (new pixels, so new assets) queued for sync."""
     rng = np.random.default_rng()
     with Session(engine, expire_on_commit=False) as db:
         if training:
             session_id, sample = training_session(db).id, UUID(env("TRAINING_SAMPLE_ID"))
         else:
-            sample = UUID(env("SAMPLE_ID"))
+            sample = sample or UUID(env("SAMPLE_ID"))
             session_id = create_session(db, name="E2E", storage_label="e2e", sample_id=sample).id
         pair = record_pair(
             db,
@@ -258,18 +261,12 @@ def stalling_proxy(upstream: str, stall: dict):
     return app, http
 
 
-def unused_loopback_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def test_disconnect_and_an_interrupted_upload_never_ack_and_reconnect_delivers_once(storage, clock):
     engine, blobs = storage
     key, pair = capture(engine, blobs)
 
     # 1. Disconnected: nothing listens, the entry stays queued and the edge reports offline.
-    worker, _ = make_worker(storage, f"http://127.0.0.1:{unused_loopback_port()}", clock)
+    worker, _ = make_worker(storage, f"http://127.0.0.1:{free_port()}", clock)
     try:
         worker.run_once()
     finally:
@@ -327,3 +324,33 @@ def test_training_pairs_land_in_a_device_owned_session_under_the_training_sample
     )
     assert session[0] != TRAINING_SESSION_ID.hex  # never the id every device shares
     assert session[1:] == [hex_id(env("TRAINING_SAMPLE_ID")), hex_id(env("DEVICE_ID"))]
+
+
+def test_the_device_lists_the_seeded_samples():
+    client = SyncClient(URL, device_id=env("DEVICE_ID"), device_token=env("DEVICE_TOKEN"))
+    try:
+        listed, after = set(), None
+        while True:
+            page = client.list_samples(after=after)
+            listed |= {UUID(item["sample_id"]) for item in page["items"]}
+            if not (after := page["next_after"]):
+                break
+    finally:
+        client.close()
+    assert {UUID(env("SAMPLE_ID")), UUID(env("TRAINING_SAMPLE_ID"))} <= listed
+
+
+def test_an_unknown_sample_fails_visibly_with_missing_dependency(storage, clock):
+    engine, blobs = storage
+    key, pair = capture(engine, blobs, sample=uuid4())  # never registered on the server
+    worker, transport = make_worker(storage, URL, clock)
+    try:
+        worker.run_once()
+    finally:
+        worker.client.close()
+    row = outbox_row(engine, key)
+    assert row.status == "failed"
+    assert transport.sync_statuses() == [422]
+    assert json.loads(row.server_response)["error"] == "missing_dependency"
+    assert inbox(key) == []
+    assert server_rows("SELECT count(*) FROM image_pairs WHERE id = ?", pair.id.hex) == [[0]]

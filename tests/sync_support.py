@@ -1,5 +1,6 @@
 """Shared helpers for the sync tests."""
 
+import socket
 import threading
 import time
 from contextlib import contextmanager
@@ -58,6 +59,13 @@ def outbox_row(engine, key: str) -> SyncOutbox:
         return db.query(SyncOutbox).filter_by(idempotency_key=key).one()
 
 
+def free_port() -> int:
+    """A loopback port nothing listens on (yet); also used by ``scripts/e2e_sync.py``."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 @contextmanager
 def serve(server):
     """Serve the fake server (or any ASGI app) over a real loopback socket; yield its base URL."""
@@ -85,6 +93,7 @@ __all__ = [
     "PNG",
     "SAMPLE_ID",
     "FakeClock",
+    "free_port",
     "outbox_row",
     "queue_pair",
     "serve",

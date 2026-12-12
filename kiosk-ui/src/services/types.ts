@@ -50,7 +50,7 @@ export interface EdgeServices {
   }
   capture: { capturePair(sessionId: string, replacePairId?: string): Promise<CapturePair>; onButtonPress(cb: () => void): () => void }
   sessions: {
-    // sampleId (v0.4.0): the pre-registered api-server sample; the edge refuses captures without one
+    // sampleId (v0.4.0): the pre-registered api-server sample; without one, pairs are stored but fail to sync
     create(input: { operatorName: string | null; name: string; variety: string | null; sampleId?: string | null }): Promise<Session>
     deletePair(sessionId: string, pairId: string): Promise<Session>
     discard(sessionId: string): Promise<void>

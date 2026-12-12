@@ -41,8 +41,9 @@ class Settings(BaseSettings):
     sync_timeout_seconds: float = Field(default=30.0, gt=0)
     sync_backoff_base_seconds: float = Field(default=2.0, gt=0)
     sync_backoff_cap_seconds: float = Field(default=300.0, gt=0)
-    # The api-server sample training pairs are filed under (EDGE-M2-02 #13); unset refuses
-    # training captures. shortcut: one setting until OD-16 decides how lots are registered.
+    # The api-server sample training pairs are filed under (EDGE-M2-02 #13); unset, training
+    # pairs are stored but fail to sync.
+    # shortcut: one setting until OD-16 decides how lots are registered.
     training_sample_id: UUID | None = None
 
     @field_validator("host")

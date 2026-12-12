@@ -26,8 +26,9 @@ from edge.api.local.fixtures import payload
 from edge.capture import capture_pair as capture_into
 from edge.hal import CaptureBusy, CaptureFailed
 from edge.qc import CaptureQcFailed
-from edge.sessions import TRAINING_SESSION_ID, SampleMissing, SessionClosed, SessionNotFound
+from edge.sessions import TRAINING_SESSION_ID, SessionClosed, SessionNotFound
 from edge.storage.models import CaptureSession, ImagePair
+from edge.sync.client import media_type
 from edge.sync.status import queue_status
 
 logger = logging.getLogger(__name__)
@@ -270,8 +271,6 @@ def capture_pair(
         raise LocalApiError(404, Code.NOT_FOUND, "Session not found") from None
     except SessionClosed:
         raise LocalApiError(409, Code.INVALID, "Session is already submitted") from None
-    except SampleMissing:
-        raise LocalApiError(422, Code.INVALID, "Session has no sample") from None
     except CaptureBusy:
         raise LocalApiError(409, Code.INVALID, "A capture is already in progress") from None
     except CaptureFailed:
@@ -395,10 +394,7 @@ def submit(request: Request, db: DbDep, sessionId: str = Path(pattern=IDENTIFIER
     response_model=s.CapturePair,
     operation_id="training_capturePair",
     openapi_extra={"x-edge-services": "training.capturePair"},
-    responses=error_docs(
-        (504, Code.CAPTURE_TIMEOUT), (422, Code.CAPTURE_QC_FAILED), (422, Code.INVALID)
-    ),
-    description="v0.4.0: 422 `invalid` when no training sample is configured.",
+    responses=error_docs((504, Code.CAPTURE_TIMEOUT), (422, Code.CAPTURE_QC_FAILED)),
 )
 def training_capture(request: Request, db: DbDep):
     state = request.app.state
@@ -414,8 +410,6 @@ def training_capture(request: Request, db: DbDep):
         )
     except CaptureQcFailed as exc:
         raise qc_failed(exc) from None
-    except SampleMissing:
-        raise LocalApiError(422, Code.INVALID, "No training sample is configured") from None
     except (CaptureBusy, CaptureFailed):
         # v0.1.0 documents only capture_timeout here; the kiosk already retries on it.
         logger.warning("Training capture did not complete", exc_info=True)
@@ -505,13 +499,3 @@ def media(
     except FileNotFoundError:
         raise LocalApiError(404, Code.NOT_FOUND, "Media not found") from None
     return StarletteResponse(data, media_type=media_type(data), headers=MEDIA_HEADERS)
-
-
-def media_type(data: bytes) -> str:
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.lstrip().startswith((b"<svg", b"<?xml")):
-        return "image/svg+xml"
-    return "application/octet-stream"

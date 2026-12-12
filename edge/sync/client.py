@@ -16,8 +16,10 @@ import httpx
 from edge.sync.payload import EVENT_TYPE
 
 ASSETS_PATH = "/v1/edge/assets/{sha256}"
+SAMPLES_PATH = "/v1/edge/samples"
 SYNC_PATH = "/v1/edge/sync"
-ACK_STATUSES = ("committed", "acknowledged_replay")
+ACK_STATUSES = {201: "committed", 200: "acknowledged_replay"}
+UUID_FIELDS = ("device_id", "image_pair_id")  # the only echoes compared case-insensitively
 REJECTED_STATUSES = (400, 403, 413, 415, 422)  # 403 is per entry: device auth only ever sends 401
 MAX_SAVED_BODY = 4096
 MAGIC = (  # the server sniffs the image and needs a matching Content-Type
@@ -31,8 +33,8 @@ MAGIC = (  # the server sniffs the image and needs a matching Content-Type
 class Outcome(StrEnum):
     ACK = "ack"  # durable server commit verified
     CONFLICT = "conflict"  # 409: same key, different digest; quarantine and stop
-    REJECTED = "rejected"  # 400/422: the request is invalid; retrying cannot help
-    UNAUTHORIZED = "unauthorized"  # 401/403: credential revoked, expired or wrong; pause sync
+    REJECTED = "rejected"  # 400/403/413/415/422 on the entry: retrying cannot help
+    UNAUTHORIZED = "unauthorized"  # 401, or 403 on an asset: the device is refused; pause sync
     TRANSIENT = "transient"  # anything else: retry with the same key and digest
 
 
@@ -87,12 +89,26 @@ class SyncClient:
         )
         if isinstance(response, Result):
             return response
-        if response.status_code in (200, 201):
-            return Result(Outcome.ACK, f"asset {sha256} stored", True, response.status_code)
-        if response.status_code == 409:  # assets are idempotent by digest: a 409 is invalid
+        code = response.status_code
+        if code in (200, 201):
+            return Result(Outcome.ACK, f"asset {sha256} stored", True, code)
+        if code == 409:  # assets are idempotent by digest: a 409 is invalid
             body = response.text[:MAX_SAVED_BODY]
             return Result(Outcome.REJECTED, f"asset {sha256}: HTTP 409 rejected", True, 409, body)
+        if code == 403:  # an asset carries no owner: a 403 is about the device, not the entry
+            detail = f"asset {sha256}: HTTP 403 device forbidden"
+            return Result(Outcome.UNAUTHORIZED, detail, True, code)
         return _failure(response, f"asset {sha256}")
+
+    def list_samples(self, *, after: str | None = None, limit: int = 100) -> dict:
+        """One page of ``GET /v1/edge/samples``: ``{items, next_after}``. Raises on non-200.
+
+        shortcut: no local sample cache; OD-16 decides how samples reach an offline device.
+        """
+        params = {"limit": limit} | ({"after": after} if after else {})
+        response = self._http.get(SAMPLES_PATH, params=params)
+        response.raise_for_status()
+        return response.json()
 
     def post_sync(
         self, *, body: str, idempotency_key: str, payload_sha256: str, image_pair_id: str
@@ -149,11 +165,16 @@ def _ack_problem(response: httpx.Response, expected: dict[str, str]) -> str:
         return "body is not JSON"
     if not isinstance(body, dict):
         return "body is not an object"
-    if body.get("status") not in ACK_STATUSES:
-        return f"status {body.get('status')!r}"
+    if body.get("status") != ACK_STATUSES[response.status_code]:
+        return f"status {body.get('status')!r} with HTTP {response.status_code}"
     for field, value in expected.items():
+        actual = body.get(field)
+        if not isinstance(actual, str):
+            return f"{field} not echoed"
         # The server returns UUIDs in lowercase; the device id may have been enrolled otherwise.
-        if str(body.get(field)).lower() != value.lower():
+        if field in UUID_FIELDS:
+            actual, value = actual.lower(), value.lower()
+        if actual != value:
             return f"{field} not echoed"
     if body.get("durable_commit_verified") is not True:
         return "durable commit not verified"

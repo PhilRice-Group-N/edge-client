@@ -30,8 +30,9 @@ def capture_pair(
     """Store a new pair in the session, or retake ``replace_pair_id`` in its slot.
 
     Raises ``CaptureBusy`` while another capture runs, and the ``edge.sessions`` errors for an
-    unknown or submitted session or, before the camera fires, no sample to file the pair under
-    (``SampleMissing``: the session's, or ``training_sample_id``). Every pair goes through
+    unknown or submitted session. The pair is filed under the session's sample, or
+    ``training_sample_id``; without one it is still stored (offline capture keeps working while
+    OD-16 is open) and its outbox row fails at sync, data kept. Every pair goes through
     Capture QC first: a failed pair raises ``CaptureQcFailed`` and is not stored; a passed or
     flagged one is stored with its QC report.
     Training pairs are queued for sync at once; session pairs are held until the session is
@@ -46,8 +47,6 @@ def capture_pair(
             replace_pair_id = None  # training pairs are queued at once and never retaken
         else:
             sample_id = sessions.get_open(db, session_id).sample_id
-        if sample_id is None:
-            raise sessions.SampleMissing
         bundle = backend.grab()
         result = qc.evaluate(bundle.rgb, bundle.nir, capture_source=bundle.capture_source)
         # The QC log line is the evidence EDGE-OBJ-02 asks for, failed pairs included.
