@@ -28,9 +28,12 @@ export const ERROR_TEXT: Record<ServiceErrorCode, string> = {
 /** The real outbox queue (GET /local/sync/status): what is waiting, what the server has acknowledged. */
 export const queueText = (q: SyncStatus | null) => {
   if (!q) return '—'
-  if (q.device === 'unauthorized') return 'Paused: enroll the device again'
   const { held, queued, acknowledged, quarantinedConflict, failed } = q.counts
   const review = quarantinedConflict + failed
   const parts = [`${queued} queued`, `${acknowledged} sent`, held ? `${held} in open sessions` : '', review ? `${review} need review` : '']
-  return parts.filter(Boolean).join(' · ') + (q.sync === 'disabled' ? ' (sync off)' : '')
+  const counts = parts.filter(Boolean).join(' · ')
+  // The server refused the credential: sync is paused with every entry kept, so the counts still matter.
+  if (q.device === 'unauthorized') return `Paused: enroll the device again · ${counts}`
+  if (q.sync === 'disabled') return `${counts} (sync off)`
+  return q.connection === 'offline' ? `${counts} (offline)` : counts
 }

@@ -18,5 +18,7 @@ describe('queueText', () => {
   it('adds held pairs and entries that need review', () =>
     expect(queueText(status({}, { held: 3, quarantinedConflict: 1, failed: 1 }))).toBe('0 queued · 0 sent · 3 in open sessions · 2 need review'))
   it('says when sync is off', () => expect(queueText(status({ sync: 'disabled' }, { queued: 1 }))).toBe('1 queued · 0 sent (sync off)'))
-  it('says when the server refused the credential', () => expect(queueText(status({ device: 'unauthorized' }, { queued: 4 }))).toBe('Paused: enroll the device again'))
+  it('says when sync is on but the server cannot be reached', () => expect(queueText(status({ connection: 'offline' }, { queued: 3 }))).toBe('3 queued · 0 sent (offline)'))
+  it('keeps the counts visible when the server refused the credential', () =>
+    expect(queueText(status({ device: 'unauthorized' }, { queued: 4, failed: 1 }))).toBe('Paused: enroll the device again · 4 queued · 0 sent · 1 need review'))
 })
