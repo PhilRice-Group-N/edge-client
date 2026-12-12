@@ -1,7 +1,9 @@
-"""Local contract v0.2.0 (proposed): the accepted v0.1.0 plus the sync queue status (#8).
+"""Local contract v0.3.0 (proposed): the accepted v0.1.0, the sync queue status (#8) and the
+device credential state (#12).
 
 Sessions, pairs, training, media and local stats use local storage and the capture backend
-(EDGE-M1-03 #6). Device and settings operations still return synthetic fixtures.
+(EDGE-M1-03 #6). Registration reads the credential enrolled at the device console (#12); the
+secret never crosses this API. Regions and settings still return synthetic fixtures.
 """
 
 import logging
@@ -16,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session as Db
 from starlette.responses import Response as StarletteResponse
 
-from edge import __version__, sessions
+from edge import __version__, identity, sessions
 from edge.api.local import schemas as s
 from edge.api.local.errors import LocalApiError, error_docs
 from edge.api.local.errors import ServiceErrorCode as Code
@@ -53,10 +55,25 @@ def wake_sync(request: Request) -> None:
         worker.wake()
 
 
-def synthetic(operation_id: str, **changes):
-    value = payload(operation_id)
-    value.update(changes)
-    return value
+NOT_ENROLLED = (
+    "Enroll this device at its console (python -m edge.identity enroll), then restart the service"
+)
+
+
+def device_of(credential: identity.Credential, region_id: str) -> dict:
+    return {
+        "id": credential.device_id,
+        "name": "GrainVision edge",
+        "regionId": region_id,
+        "mode": "production",
+    }
+
+
+def device_state(request: Request) -> str:
+    worker = request.app.state.sync_worker
+    if worker is not None and worker.unauthorized:
+        return "unauthorized"
+    return "registered" if getattr(request.app.state, "credential", None) else "unregistered"
 
 
 def as_uuid(value: str | None) -> UUID | None:
@@ -114,13 +131,16 @@ def health(request: Request) -> dict:
     operation_id="local_syncStatus",
     description=(
         "Proposed in v0.2.0 (EDGE-M1-05 #8). Real outbox state, not a fixture: what is held, "
-        "queued for sync, acknowledged or halted for review. It never reports inference."
+        "queued for sync, acknowledged or halted for review. It never reports inference. "
+        "v0.3.0 (#12) adds `device`: `unauthorized` means the server refused the credential, "
+        "sync is paused with every entry kept, and the device must be enrolled again."
     ),
 )
 def sync_status(request: Request, db: DbDep) -> dict:
     worker = request.app.state.sync_worker
     return {
         **queue_status(db),
+        "device": device_state(request),
         "sync": "enabled" if worker else "disabled",
         "connection": worker.connection if worker else "unknown",
         "inference": "none",
@@ -134,9 +154,13 @@ def sync_status(request: Request, db: DbDep) -> dict:
     operation_id="device_getRegistration",
     openapi_extra={"x-edge-services": "device.getRegistration"},
 )
-def get_registration(response: Response):
+def get_registration(request: Request, response: Response):
     response.headers.update(FIXTURE_HEADER)
-    return payload("device_getRegistration")
+    credential = getattr(request.app.state, "credential", None)
+    region_id = identity.load_region(request.app.state.settings.data_dir)
+    if credential is None or region_id is None:
+        return {"device": None}
+    return {"device": device_of(credential, region_id)}
 
 
 @router.get(
@@ -158,13 +182,21 @@ def list_regions(response: Response):
     response_model=s.Device,
     operation_id="device_register",
     openapi_extra={"x-edge-services": "device.register"},
-    responses=error_docs((422, Code.INVALID), (503, Code.UNREACHABLE)),
+    responses=error_docs((409, Code.INVALID), (422, Code.INVALID), (503, Code.UNREACHABLE)),
+    description=(
+        "Stores the kiosk's region filter for the device enrolled at the console (ADR-007: "
+        "regions are filters only). 409 if no credential is enrolled."
+    ),
 )
-def register(body: s.RegisterRequest, response: Response):
+def register(body: s.RegisterRequest, request: Request, response: Response):
     if body.region_id not in {r["id"] for r in payload("device_listRegions")}:
         raise LocalApiError(422, Code.INVALID, "Unknown region")
+    credential = getattr(request.app.state, "credential", None)
+    if credential is None:
+        raise LocalApiError(409, Code.INVALID, NOT_ENROLLED)
+    identity.save_region(request.app.state.settings.data_dir, body.region_id)
     response.headers.update(FIXTURE_HEADER)
-    return synthetic("device_register", regionId=body.region_id)
+    return device_of(credential, body.region_id)
 
 
 @router.post(
@@ -172,14 +204,14 @@ def register(body: s.RegisterRequest, response: Response):
     response_model=s.Device,
     operation_id="device_claim",
     openapi_extra={"x-edge-services": "device.claim"},
-    responses=error_docs((422, Code.INVALID), (404, Code.NOT_FOUND), (503, Code.UNREACHABLE)),
+    responses=error_docs((409, Code.INVALID), (422, Code.INVALID)),
+    description=(
+        "Always 409: credentials are provisioned by the server and enrolled at the device "
+        "console, never through the browser (#12)."
+    ),
 )
-def claim(body: s.ClaimRequest, response: Response):
-    device_id = str(body.device_id).lower()
-    if device_id == "00000000-0000-0000-0000-000000000000":
-        raise LocalApiError(404, Code.NOT_FOUND, "Device not found")
-    response.headers.update(FIXTURE_HEADER)
-    return synthetic("device_claim", id=device_id)
+def claim(body: s.ClaimRequest):
+    raise LocalApiError(409, Code.INVALID, NOT_ENROLLED)
 
 
 @router.delete(
@@ -396,8 +428,8 @@ def get_config(response: Response):
     openapi_extra={"x-edge-services": "settings.saveConfig"},
     responses=error_docs((422, Code.INVALID), (500, Code.SAVE_FAILED)),
     description=(
-        "Validates and discards input. No configuration or secret is stored. "
-        "Synthetic fixture mode."
+        "Validates and discards input. No configuration is stored. Synthetic fixture mode. "
+        "The device secret is never accepted here: it is enrolled at the device console (#12)."
     ),
 )
 def save_config(body: s.SaveConfigRequest, response: Response):

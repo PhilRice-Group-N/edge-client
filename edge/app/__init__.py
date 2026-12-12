@@ -1,5 +1,6 @@
 """FastAPI application factory."""
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from edge import identity
 from edge.api.local import ACCEPTED_API_VERSION, LOCAL_API_VERSION, make_router
 from edge.api.local.errors import (
     LocalApiError,
@@ -25,16 +27,31 @@ from edge.sync.client import SyncClient
 from edge.sync.worker import Backoff, OutboxWorker
 
 REAL_DATA_PATHS = {"/local/health", "/local/sync/status"}
+logger = logging.getLogger(__name__)
 
 
-def make_worker(settings: Settings, engine, blobs) -> OutboxWorker | None:
-    """The outbox worker, or None while no sync URL is configured (entries stay queued)."""
+def load_credential(settings: Settings) -> identity.Credential | None:
+    """The enrolled credential. A broken file is logged, not fatal: capture must keep working."""
+    try:
+        return identity.load(settings.data_dir)
+    except (ValueError, PermissionError) as exc:
+        logger.error("device credential unusable, sync stays off: %s", exc)
+        return None
+
+
+def make_worker(
+    settings: Settings, engine, blobs, credential: identity.Credential | None
+) -> OutboxWorker | None:
+    """The outbox worker, or None without a sync URL or an enrolled device (entries stay queued)."""
     if settings.sync_url is None:
+        return None
+    if credential is None:
+        logger.warning("sync URL set but the device is not enrolled: python -m edge.identity")
         return None
     client = SyncClient(
         settings.sync_url,
-        device_id=settings.sync_device_id,
-        device_token=settings.sync_device_token.get_secret_value(),
+        device_id=credential.device_id,
+        device_token=credential.token.get_secret_value(),
         timeout=settings.sync_timeout_seconds,
     )
     backoff = Backoff(settings.sync_backoff_base_seconds, settings.sync_backoff_cap_seconds)
@@ -54,7 +71,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else SimulatedBackend()
         )
         app.state.engine, app.state.blobs = open_storage(settings.data_dir)
-        worker = app.state.sync_worker = make_worker(settings, app.state.engine, app.state.blobs)
+        credential = app.state.credential = load_credential(settings)
+        worker = app.state.sync_worker = make_worker(
+            settings, app.state.engine, app.state.blobs, credential
+        )
         if worker is not None:
             worker.start()
         try:
@@ -72,10 +92,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description=(
             f"Proposed /local contract v{LOCAL_API_VERSION}: the accepted v{ACCEPTED_API_VERSION} "
             "(Project Owner decision with an owner exception for Shared Edge and kiosk-ui "
-            "agreement) plus GET /local/sync/status. Sessions, pairs and training captures "
-            "persist locally from a synthetic simulated or dataset-replay capture backend; "
-            "device and settings operations return synthetic fixtures. Submitted pairs are "
-            "queued for sync, which the outbox worker uploads when a sync URL is configured. "
+            "agreement) plus GET /local/sync/status (v0.2.0) and the device credential state "
+            "(v0.3.0). Sessions, pairs and training captures persist locally from a synthetic "
+            "simulated or dataset-replay capture backend. Registration reads the credential "
+            "enrolled at the device console, which never crosses this API; regions and settings "
+            "return synthetic fixtures. Submitted pairs are queued for sync, which the outbox "
+            "worker uploads when a sync URL is configured and the device is enrolled. "
             "There is no hardware capture, QC or inference."
         ),
         docs_url=None,

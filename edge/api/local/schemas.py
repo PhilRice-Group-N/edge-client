@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from pydantic.alias_generators import to_camel
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
@@ -128,7 +128,6 @@ class SaveConfigRequest(RequestModel):
     device_id: UUID | None = None
     api_base_url: HttpUrl | None = None
     edge_mode: Mode | None = None
-    device_secret: SecretStr | None = Field(default=None, min_length=1, max_length=256)
 
 
 class LocalStats(WireModel):
@@ -165,6 +164,9 @@ class SyncAttention(WireModel):
 
 
 class SyncStatus(WireModel):
+    device: Literal["unregistered", "registered", "unauthorized"] = Field(
+        description="unauthorized: the server refused the credential; sync is paused, data kept"
+    )
     sync: Literal["disabled", "enabled"]
     connection: Literal["unknown", "online", "offline"]
     inference: Literal["none"] = Field(

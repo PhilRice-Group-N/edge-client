@@ -25,9 +25,8 @@ export function createSettings(sc: Scenario): EdgeServices['settings'] {
     async saveConfig(c) {
       await delay(DELAYS.submitStep)
       if (fail()) throw new ServiceError('save_failed')
-      const { deviceSecret, ...rest } = c
-      // The secret is never stored or shown: only whether one is set.
-      config = { ...config, ...rest, deviceSecretSet: config.deviceSecretSet || !!deviceSecret }
+      // The device secret is enrolled at the edge console, never through the kiosk (#12).
+      config = { ...config, ...c, deviceSecretSet: config.deviceSecretSet }
     },
     async localStats() {
       let n = 2

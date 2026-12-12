@@ -25,6 +25,7 @@ class Outcome(StrEnum):
     ACK = "ack"  # durable server commit verified
     CONFLICT = "conflict"  # 409: same key, different digest; quarantine and stop
     REJECTED = "rejected"  # 400/422: the request is invalid; retrying cannot help
+    UNAUTHORIZED = "unauthorized"  # 401/403: credential revoked, expired or wrong; pause sync
     TRANSIENT = "transient"  # anything else: retry with the same key and digest
 
 
@@ -127,7 +128,8 @@ def _failure(response: httpx.Response, what: str) -> Result:
         return Result(Outcome.CONFLICT, f"{what}: HTTP 409 conflict", True, code, body)
     if code in (400, 422):
         return Result(Outcome.REJECTED, f"{what}: HTTP {code} rejected", True, code, body)
-    # 401/403 stay transient: device credentials arrive with EDGE-M2-01 #12.
+    if code in (401, 403):  # the body is not kept: it is about the credential, not the entry
+        return Result(Outcome.UNAUTHORIZED, f"{what}: HTTP {code} device unauthorized", True, code)
     return Result(Outcome.TRANSIENT, f"{what}: HTTP {code}", True, code)
 
 

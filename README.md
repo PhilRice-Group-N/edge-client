@@ -7,12 +7,13 @@ Electron-free edge software for the GrainVision rice chalkiness research station
 The local FastAPI service is a **synthetic foundation**. Its `/local` contract v0.1.0 is
 accepted by Project Owner decision, with an explicit owner exception for the Shared Edge and kiosk-ui
 reviewer agreement (see `edge/api/local/README.md`). v0.2.0, which adds `GET /local/sync/status`,
-is proposed. The button-event transport stays provisional. The service provides no hardware
+and v0.3.0, which adds device credentials (#12), are proposed. The button-event transport stays provisional. The service provides no hardware
 capture, QC, inference or LAN access. Sessions, pairs and training captures persist in
 `edge/storage` (SQLite WAL, the SHA-256 blob store and the sync outbox; see
 `edge/storage/README.md`) from a synthetic capture backend (`edge/hal`). `edge/sync` uploads
-submitted pairs to `/v1/edge/sync`; it is built against a fake server, with placeholder
-credentials (see `edge/sync/README.md`). The existing `kiosk-ui/` UI still uses mocks; its HTTP
+submitted pairs to `/v1/edge/sync`; it is built against a fake server and sends the device
+credential enrolled with `python -m edge.identity enroll` (`edge/identity`, #12; see
+`edge/sync/README.md`). The existing `kiosk-ui/` UI still uses mocks; its HTTP
 client belongs to #9.
 
 ## Local edge service
@@ -36,8 +37,8 @@ is absent, non-API paths return a build hint while `/local/health` still works.
 `uvicorn edge.app:create_app --factory --host 127.0.0.1 --port 8010` is an alternative for
 development; it bypasses the entry point's bind check. `GV_EDGE_LAN_ENABLED=true` is refused,
 as is a non-loopback `GV_EDGE_HOST`. LAN access requires separate authorization and #10.
-Settings use the `GV_EDGE_` prefix; see `.env.example`. The only secret setting,
-`GV_EDGE_SYNC_DEVICE_TOKEN`, is a placeholder for the fake server until EDGE-M2-01 #12.
+Settings use the `GV_EDGE_` prefix; see `.env.example`. No setting holds a secret: the device
+token lives in `<data_dir>/identity/device.json` (mode 0600), enrolled at the console.
 
 The [local contract](edge/api/local/README.md) maps all 18 `EdgeServices`
 methods. `GET /local/openapi.json` serves its live schema. The committed snapshot is

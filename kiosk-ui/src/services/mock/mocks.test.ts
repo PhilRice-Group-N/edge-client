@@ -171,18 +171,16 @@ describe('submission, training, settings', () => {
     expect(st.savedForExport).toBe(1)
     expect(st.last).not.toBeNull()
   })
-  it('theme persists; config saves without storing the secret; save-fail fires once', async () => {
+  it('theme persists; config saves; save-fail fires once', async () => {
     const s = make('?scenario=save-fail')
     expect(s.settings.getTheme()).toBe('dark')
     s.settings.setTheme('light')
     expect(make().settings.getTheme()).toBe('light')
     expect(await code(s.settings.saveConfig({ apiBaseUrl: 'http://x' }))).toBe('save_failed')
-    await s.settings.saveConfig({ apiBaseUrl: 'http://x', deviceSecret: 'shh' })
+    await s.settings.saveConfig({ apiBaseUrl: 'http://x', deviceSecretSet: false })
     const c = await s.settings.getConfig()
     expect(c.apiBaseUrl).toBe('http://x')
-    expect(c.deviceSecretSet).toBe(true)
-    expect(JSON.stringify(c)).not.toContain('shh')
-    expect(JSON.stringify(localStorage)).not.toContain('shh')
+    expect(c.deviceSecretSet).toBe(true) // only the console enrollment changes it
   })
   it('settings getConfig reflects the claimed device ID', async () => {
     const s = make()

@@ -1,4 +1,14 @@
-# `/local` contract v0.1.0 (accepted), v0.2.0 (proposed)
+# `/local` contract v0.1.0 (accepted), v0.2.0 and v0.3.0 (proposed)
+
+**v0.3.0 (proposed, EDGE-M2-01 #12)** builds on v0.2.0 for device credentials (OD-17 (a)).
+Credentials are provisioned by the server and enrolled at the device console
+(`python -m edge.identity enroll`, see `edge/identity`); the secret never crosses this API.
+`device.getRegistration` returns the enrolled device once a region is chosen, and
+`device.register` stores the region as a local filter (ADR-007), or returns 409 `invalid` if no
+credential is enrolled. `device.claim` always returns 409 `invalid`. `settings.saveConfig` no
+longer accepts `deviceSecret` (the TypeScript signature drops it). `GET /local/sync/status` adds
+`device`: `unregistered`, `registered` or `unauthorized` (the server refused the credential and
+sync is paused with every entry kept). The served schema carries `info.version` `0.3.0`.
 
 **v0.2.0 (proposed, EDGE-M1-05 #8)** adds one supporting route, `GET /local/sync/status`, which
 reports the real outbox state (see `edge/sync/README.md`). It sits outside the `EdgeServices`

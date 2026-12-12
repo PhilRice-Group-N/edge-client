@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,10 +35,8 @@ class Settings(BaseSettings):
     replay_manifest: Path | None = None
 
     # Outbox sync (EDGE-M1-05 #8). Unset: captures stay queued locally and no worker runs.
+    # The device credential is not a setting: it lives in the data dir (edge/identity, #12).
     sync_url: str | None = None
-    sync_device_id: str | None = None
-    # Placeholder credential for the fake server; real device credentials are EDGE-M2-01 #12.
-    sync_device_token: SecretStr | None = None
     sync_timeout_seconds: float = Field(default=30.0, gt=0)
     sync_backoff_base_seconds: float = Field(default=2.0, gt=0)
     sync_backoff_cap_seconds: float = Field(default=300.0, gt=0)
@@ -65,13 +63,7 @@ class Settings(BaseSettings):
         return value.rstrip("/")
 
     @model_validator(mode="after")
-    def sync_needs_identity(self) -> "Settings":
-        if self.sync_url is None:
-            return self
-        if not self.sync_device_id or self.sync_device_token is None:
-            raise ValueError(
-                "GV_EDGE_SYNC_URL requires GV_EDGE_SYNC_DEVICE_ID and GV_EDGE_SYNC_DEVICE_TOKEN"
-            )
+    def sync_backoff_is_ordered(self) -> "Settings":
         if self.sync_backoff_cap_seconds < self.sync_backoff_base_seconds:
             raise ValueError("the sync backoff cap must not be below its base")
         return self
