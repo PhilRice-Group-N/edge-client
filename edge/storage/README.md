@@ -37,7 +37,7 @@ interrupted blob writes. Call it once, before any writer runs.
   pairs pass `held=False`. The worker (`edge/sync`) picks only `pending` rows with
   `next_attempt_at <= now`.
 - **Outbox statuses.** `pending`, `acknowledged`, `quarantined_conflict` (409) and `failed`
-  (400/422 or a bad local blob; migration 0002). The last two halt retries; `server_response`
+  (400/422 or a missing or corrupt local blob; migration 0003). The last two halt retries; `server_response`
   keeps the server's body for operator review. See `edge/sync/README.md`.
 - **Stable payload.** Each outbox row stores the exact JSON body, and `payload_sha256` hashes
   those bytes, so every retry sends an identical request. The body's canonical form is

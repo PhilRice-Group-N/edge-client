@@ -46,6 +46,13 @@ def get_db(request: Request) -> Iterator[Db]:
 DbDep = Annotated[Db, Depends(get_db)]
 
 
+def wake_sync(request: Request) -> None:
+    """Let the outbox worker look for due entries now (a no-op while sync is disabled)."""
+    worker = request.app.state.sync_worker
+    if worker is not None:
+        worker.wake()
+
+
 def synthetic(operation_id: str, **changes):
     value = payload(operation_id)
     value.update(changes)
@@ -329,6 +336,7 @@ def submit(request: Request, db: DbDep, sessionId: str = Path(pattern=IDENTIFIER
             queued = sessions.submit(db, session_id)
     except (SessionNotFound, SessionClosed, CaptureBusy):
         raise LocalApiError(409, Code.INVALID, "Session cannot be submitted") from None
+    wake_sync(request)  # the rows were released and committed: upload now, not at the next poll
     return s.SubmitResult(queued_pairs=queued, step="queued")
 
 
@@ -350,6 +358,7 @@ def training_capture(request: Request, db: DbDep):
         # v0.1.0 documents only capture_timeout here; the kiosk already retries on it.
         logger.warning("Training capture did not complete", exc_info=True)
         raise LocalApiError(504, Code.CAPTURE_TIMEOUT, "Capture did not complete") from None
+    wake_sync(request)  # training pairs are queued unheld
     return pair_dto(pair, index)
 
 

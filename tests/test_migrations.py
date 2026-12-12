@@ -98,7 +98,7 @@ def test_downgrade_returns_failed_rows_to_pending(engine, tmp_path):
     with engine.begin() as connection:
         connection.execute(text("UPDATE sync_outbox SET status = 'failed'"))
 
-    alembic(engine, "downgrade", "0001")
+    alembic(engine, "downgrade", "0002")
 
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT status FROM sync_outbox")) == "pending"

@@ -15,7 +15,7 @@ api-server OpenAPI once that is frozen.
 
 | Setting | Meaning |
 |---|---|
-| `GV_EDGE_DATA_DIR` | Opens local storage at startup. Unset: no storage, and `/local/sync/status` answers 503 |
+| `GV_EDGE_DATA_DIR` | Local storage the worker reads (default `<repo>/data`) |
 | `GV_EDGE_SYNC_URL` | Starts the worker. `https://`, or `http://` on a loopback address only. Unset: entries stay queued |
 | `GV_EDGE_SYNC_DEVICE_ID`, `GV_EDGE_SYNC_DEVICE_TOKEN` | Placeholder identity sent as `X-Device-ID` / `X-Device-Token`. Required with a sync URL |
 | `GV_EDGE_SYNC_TIMEOUT_SECONDS` | Per request (default 30; connect is capped at 5) |
@@ -25,14 +25,15 @@ Against the fake server:
 
 ```bash
 python -m edge.sync.fake_server --db fake-sync.sqlite3 --port 8020
-GV_EDGE_PORT=8010 GV_EDGE_DATA_DIR=./data GV_EDGE_SYNC_URL=http://127.0.0.1:8020 \
+GV_EDGE_PORT=8010 GV_EDGE_SYNC_URL=http://127.0.0.1:8020 \
   GV_EDGE_SYNC_DEVICE_ID=dev_syn_local GV_EDGE_SYNC_DEVICE_TOKEN=synthetic-device-token \
   python -m edge
 curl http://127.0.0.1:8010/local/sync/status
 ```
 
-Nothing records pairs through the API yet: #6 wires the session and pair endpoints to storage.
-A writer in another process is picked up at the worker's next idle poll (30 s).
+Submitting a session (`POST /local/sessions/{sessionId}/submit`) and capturing a training pair
+(`POST /local/training/pairs`) wake the worker at once. A writer in another process is picked
+up at the worker's next idle poll (30 s).
 
 ## Guarantees
 
@@ -85,7 +86,7 @@ consumed one per request: `asset_drop`, `sync_drop_before_commit`,
 
 ## Fault-injection results (QA-API-05)
 
-Recorded 2026-12-12 on Windows 11 with Python 3.12: `pytest tests/test_sync_*.py` gave 75
+Recorded 2026-12-12 on Windows 11 with Python 3.12: `pytest tests/test_sync_*.py` gave 74
 passed, and 3 repeat runs were all green. A process kill keeps the OS page cache, so **this does
 not prove power-loss safety**; that stays with the hardware procedure in
 `edge/storage/README.md`.
