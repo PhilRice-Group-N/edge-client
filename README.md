@@ -7,8 +7,8 @@ Electron-free edge software for the GrainVision rice chalkiness research station
 The local FastAPI service is a **synthetic foundation**. Its `/local` contract v0.1.0 is
 accepted by Project Owner decision, with an explicit owner exception for the Shared Edge and kiosk-ui
 reviewer agreement (see `edge/api/local/README.md`). v0.2.0, which adds `GET /local/sync/status`,
-and v0.3.0, which adds device credentials (#12), are proposed. The button-event transport stays
-provisional. The service provides no hardware capture, inference or LAN access. Every capture
+and v0.3.0, which adds device credentials (#12), are proposed. The kiosk polls the button
+events (#9). The service provides no hardware capture, inference or LAN access. Every capture
 goes through Capture QC in the pinned `grainvision_core` before it is stored (`edge/qc`, #7): a
 failed pair is rejected with `capture_qc_failed` and nothing is kept; the core's thresholds are
 provisional until ai-model#3 approves them. Sessions, pairs and training captures persist in
@@ -16,8 +16,9 @@ provisional until ai-model#3 approves them. Sessions, pairs and training capture
 `edge/storage/README.md`) from a synthetic capture backend (`edge/hal`). `edge/sync` uploads
 submitted pairs to `/v1/edge/sync`; it is built against a fake server and sends the device
 credential enrolled with `python -m edge.identity enroll` (`edge/identity`, #12; see
-`edge/sync/README.md`). The existing `kiosk-ui/` UI still uses mocks; its HTTP
-client belongs to #9.
+`edge/sync/README.md`). The `kiosk-ui/` production build talks to this service through its
+same-origin HTTP client (#9); its dev server, unit tests and mock build use TypeScript mocks
+(see `kiosk-ui/README.md`).
 
 ## Local edge service
 
@@ -45,12 +46,12 @@ as is a non-loopback `GV_EDGE_HOST`. LAN access requires separate authorization 
 Settings use the `GV_EDGE_` prefix; see `.env.example`. No setting holds a secret: the device
 token lives in `<data_dir>/identity/device.json` (mode 0600), enrolled at the console.
 
-The [local contract](edge/api/local/README.md) maps all 18 `EdgeServices`
+The [local contract](edge/api/local/README.md) maps all 19 `EdgeServices`
 methods. `GET /local/openapi.json` serves its live schema. The committed snapshot is
-`edge/api/local/openapi.json`. Every operation response is a stateless canned synthetic
-fixture and carries `X-GrainVision-Fixture: synthetic`; health reports `dataSource: fixture`.
-Submitting a fixture means queued for sync only, with no results or inference. The supporting
-route `GET /local/sync/status` reports the real outbox instead, without the fixture header.
+`edge/api/local/openapi.json`. Every operation response carries `X-GrainVision-Fixture:
+synthetic` except health and `sync.status` (`GET /local/sync/status`), which reports the real
+outbox; health reports `dataSource: fixture`. Submitting means queued for sync only, with no
+results or inference.
 
 ## Checks
 

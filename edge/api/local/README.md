@@ -39,7 +39,8 @@ outbox worker (`edge/sync`, #8).
 
 The response body is the resolved TypeScript method value. Void methods return 204 without a
 body. `device.getRegistration` wraps its nullable value as `{device: null}`. Every operation
-response except health has `X-GrainVision-Fixture: synthetic`. Errors use the existing
+response has `X-GrainVision-Fixture: synthetic` except health and `sync.status`, which report
+real state. Errors use the existing
 `ServiceErrorCode` values in `{ "error": { "code": "...", "message": "..." } }`.
 
 | EdgeServices method | Transport | Path | Success | Fixture behavior |

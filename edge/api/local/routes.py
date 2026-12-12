@@ -285,7 +285,9 @@ def capture_pair(
     openapi_extra={"x-edge-services": "capture.onButtonPress"},
     responses=error_docs((422, Code.INVALID)),
     description=(
-        "Provisional polling transport; #9 chooses polling or SSE. Synthetic empty event list."
+        "Polling transport (#9): the kiosk polls while a capture screen is open. Returns the kept "
+        "presses with id > `after` (the last 100) and the new cursor; a cursor past the end "
+        "restarts at 0."
     ),
 )
 def button_events(request: Request, after: int = Query(default=0, ge=0)):

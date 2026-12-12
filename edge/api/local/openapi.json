@@ -823,7 +823,7 @@
   "paths": {
     "/local/capture/button-events": {
       "get": {
-        "description": "Provisional polling transport; #9 chooses polling or SSE. Synthetic empty event list.",
+        "description": "Polling transport (#9): the kiosk polls while a capture screen is open. Returns the kept presses with id > `after` (the last 100) and the new cursor; a cursor past the end restarts at 0.",
         "operationId": "capture_onButtonPress",
         "parameters": [
           {
