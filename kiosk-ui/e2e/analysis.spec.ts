@@ -63,9 +63,12 @@ test('full analysis flow with 3 captures, preview, submit and done', async ({ pa
   await expect(page.getByText('2 pairs captured')).toBeVisible()
 
   await page.getByRole('button', { name: 'Submit for Analysis →' }).click()
-  await expect(page.getByText('Submitting for Analysis')).toBeVisible()
-  await expect(page.getByText('Queuing 2 pairs…')).toBeVisible()
-  await expect(page.getByText('Keep the device on until this finishes.')).toBeVisible()
+  if (!HTTP) {
+    // The real service queues at once; only the mock delay holds the progress screen.
+    await expect(page.getByText('Submitting for Analysis')).toBeVisible()
+    await expect(page.getByText('Queuing 2 pairs…')).toBeVisible()
+    await expect(page.getByText('Keep the device on until this finishes.')).toBeVisible()
+  }
   await expect(page.getByText('Saved and queued for sync')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByText('Results appear in the dashboard after host analysis.')).toBeVisible()
   await page.getByRole('button', { name: 'Back to Home' }).click()
