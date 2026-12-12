@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { open, seed } from './helpers'
+import type { Page } from '@playwright/test'
+import { expect, open, seed, test } from './helpers'
 
 const LIGHT_BG = 'rgb(243, 241, 231)'
 

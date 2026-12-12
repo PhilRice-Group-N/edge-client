@@ -1,12 +1,11 @@
-import { expect, test } from '@playwright/test'
-import { open, seed } from './helpers'
+import { HTTP, MOCK_ONLY, expect, open, seed, test } from './helpers'
 
 test.beforeEach(async ({ page }) => seed(page))
 
 test('settings shows device rows and about without Roboflow fields', async ({ page }) => {
   await open(page, '/settings')
   await expect(page.getByText('Pairs on disk')).toBeVisible()
-  await expect(page.getByText('GrainVision Edge')).toBeVisible()
+  await expect(page.getByText('GrainVision Edge', { exact: true })).toBeVisible()
   await expect(page.getByText('Rice chalkiness research screening, not an official grade')).toBeVisible()
   await page.getByRole('button', { name: /CONFIGURATION/ }).click()
   await expect(page.getByText('Roboflow')).toHaveCount(0)
@@ -15,6 +14,7 @@ test('settings shows device rows and about without Roboflow fields', async ({ pa
 })
 
 test('save configuration: failure then success', async ({ page }) => {
+  test.skip(HTTP, MOCK_ONLY)
   await open(page, '/settings', 'save-fail')
   await page.getByRole('button', { name: /CONFIGURATION/ }).click()
   await page.getByLabel('API Base URL').fill('http://localhost:3002')
@@ -73,10 +73,13 @@ test('prefers-reduced-motion zeroes splash progress fill and switch thumb transi
 test('saved config resets to defaults after reload, as the message says', async ({ page }) => {
   await open(page, '/settings')
   await page.getByRole('button', { name: /CONFIGURATION/ }).click()
-  await page.getByLabel('API Base URL').fill('http://localhost:3002')
+  const url = page.getByLabel('API Base URL')
+  await expect(url).not.toHaveValue('')
+  const before = await url.inputValue()
+  await url.fill('http://localhost:3002')
   await page.getByRole('button', { name: 'Save Configuration' }).click()
   await expect(page.getByText('Saved for this demo session. Settings reset when the app reloads.')).toBeVisible()
   await page.reload()
   await page.getByRole('button', { name: /CONFIGURATION/ }).click()
-  await expect(page.getByLabel('API Base URL')).toHaveValue('http://localhost:3001')
+  await expect(page.getByLabel('API Base URL')).toHaveValue(before)
 })

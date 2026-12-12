@@ -1,16 +1,15 @@
-import { expect, test } from '@playwright/test'
-import { open, seed } from './helpers'
+import { HTTP, MOCK_ONLY, expect, open, seed, test } from './helpers'
 
 test.describe('onboarding', () => {
   test('splash then register a device in a region', async ({ page }) => {
     await open(page, '/')
     await expect(page.getByText('Rice chalkiness research screening')).toBeVisible()
     await expect(page.getByText('Select Your Region')).toBeVisible()
-    await expect(page.getByText('Loading regions…')).toBeVisible()
+    if (!HTTP) await expect(page.getByText('Loading regions…')).toBeVisible()
     await page.getByRole('combobox', { name: 'Region' }).click()
     await page.getByRole('option', { name: 'Central Luzon' }).click()
     await page.getByRole('button', { name: 'Register Device' }).click()
-    await expect(page.getByRole('button', { name: 'Registering…' })).toBeVisible()
+    if (!HTTP) await expect(page.getByRole('button', { name: 'Registering…' })).toBeVisible()
     await expect(page.getByText('Device Ready')).toBeVisible()
     await expect(page.getByText('QR placeholder')).toBeVisible()
     await expect(page.getByText('6d6d7340-0786-4438-afae-0c85246df650')).toBeVisible()
@@ -20,6 +19,7 @@ test.describe('onboarding', () => {
   })
 
   test('regions offline shows the error and Retry loads regions and registers', async ({ page }) => {
+    test.skip(HTTP, MOCK_ONLY)
     await page.goto('/?fresh=1&scenario=regions-offline#/setup/region')
     const registerBtn = page.getByRole('button', { name: 'Register Device' })
     await expect(registerBtn).toBeDisabled()
@@ -33,6 +33,7 @@ test.describe('onboarding', () => {
   })
 
   test('register offline shows the error and Retry succeeds', async ({ page }) => {
+    test.skip(HTTP, MOCK_ONLY)
     await open(page, '/setup/region', 'register-offline')
     await page.getByRole('combobox', { name: 'Region' }).click()
     await page.getByRole('option', { name: 'Ilocos Region' }).click()
@@ -43,6 +44,7 @@ test.describe('onboarding', () => {
   })
 
   test('claim an existing device (success)', async ({ page }) => {
+    test.skip(HTTP, MOCK_ONLY)
     await open(page, '/setup/region')
     await page.getByRole('button', { name: 'Claim an existing device →' }).click()
     const claim = page.getByRole('button', { name: 'Claim Device' })
@@ -57,6 +59,7 @@ test.describe('onboarding', () => {
   })
 
   test('claim not found', async ({ page }) => {
+    test.skip(HTTP, MOCK_ONLY)
     await open(page, '/setup/claim', 'claim-not-found')
     await page.getByLabel('Device ID').fill('3f2504e0-4f89-11d3-9a0c-0305e82c3301')
     await page.getByRole('button', { name: 'Claim Device' }).click()
@@ -64,6 +67,7 @@ test.describe('onboarding', () => {
   })
 
   test('claim offline disables controls while busy, shows unreachable error, then succeeds on retry', async ({ page }) => {
+    test.skip(HTTP, MOCK_ONLY)
     await page.goto('/?fresh=1&scenario=register-offline#/setup/claim')
     const input = page.getByLabel('Device ID')
     const back = page.getByRole('button', { name: 'Back' })
@@ -94,6 +98,7 @@ test.describe('onboarding', () => {
   })
 
   test('malformed saved registration clears gv.device, keeps gv.theme, and goes to region setup', async ({ page }) => {
+    test.skip(HTTP, MOCK_ONLY)
     await page.addInitScript(() => {
       localStorage.setItem('gv.device', '{bad')
       localStorage.setItem('gv.theme', 'light')
@@ -107,6 +112,7 @@ test.describe('onboarding', () => {
   })
 
   test('invalid saved registration structure clears gv.device, keeps gv.theme, and goes to region setup', async ({ page }) => {
+    test.skip(HTTP, MOCK_ONLY)
     await page.addInitScript(() => {
       localStorage.setItem('gv.device', JSON.stringify({ id: 42 }))
       localStorage.setItem('gv.theme', 'light')
