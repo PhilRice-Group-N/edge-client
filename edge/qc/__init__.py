@@ -88,7 +88,8 @@ class CoreCaptureQc:
             data.startswith(b"\xff\xd8\xff") for data in (rgb, nir)
         )
         lossy_cause = ("lossy_archival_jpeg",) if lossy else ()
-        if nir_img is not None and nir_img.dtype != np.uint8:
+        # Missing RGB skips this, so the core fails it as invalid_or_missing_rgb.
+        if rgb_bgr is not None and nir_img is not None and nir_img.dtype != np.uint8:
             # The core's clipping limits assume 8 bits; no approved 16-bit method yet (ai-model#3).
             causes = ("qc_not_evaluated", "unsupported_nir_bit_depth", *lossy_cause)
             return done("flagged", causes, evaluated=False)

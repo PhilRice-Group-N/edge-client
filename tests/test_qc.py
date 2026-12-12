@@ -139,6 +139,7 @@ def test_unevaluable_pairs_are_flagged_or_failed_never_passed():
         ((rgb, b"junk"), ("nir_undecodable",)),
         ((b"junk", b"junk"), ("rgb_undecodable", "nir_undecodable")),
         ((b"", rgb), ("invalid_or_missing_rgb",)),  # missing RGB: the core's own flag
+        ((b"", nir16), ("invalid_or_missing_rgb",)),  # ...even beside an unevaluable NIR
     ]:
         result = qc(*pair)
         assert (result.status, result.causes) == ("failed", causes)
