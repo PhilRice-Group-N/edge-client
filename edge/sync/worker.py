@@ -1,0 +1,216 @@
+"""Restart-safe SYNC_OUTBOX worker (EDGE-M1-05 #8, ADR-2).
+
+One entry per step, oldest due first:
+
+1. Commit the attempt (``retry_count + 1``, ``last_attempt_at`` and the next backoff in
+   ``next_attempt_at``) *before* any network I/O. A kill mid-request leaves the row ``pending``
+   and already backed off, so a crash loop cannot hammer the server.
+2. Re-verify both originals against their digests, upload them, then ``POST /v1/edge/sync``
+   with the stored payload, unchanged, so every retry reuses the same key and digest.
+3. Commit the outcome: ``acknowledged`` only on a verified ``200``; ``quarantined_conflict``
+   on ``409`` and ``failed`` on ``400``/``422`` (both halt retries and keep the server's body);
+   anything else leaves the row ``pending`` with ``last_error``.
+
+There is no recovery step at startup: a kill after the server committed but before step 3
+is resolved by the next attempt, which the server answers with ``acknowledged_replay``. Local
+data is never deleted here. Run one worker per data directory.
+"""
+
+import hashlib
+import logging
+import random
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from sqlalchemy import Engine, func, select, update
+from sqlalchemy.orm import Session
+
+from edge.storage.blobs import BlobStore
+from edge.storage.models import ImagePair, SyncOutbox
+from edge.sync.client import Outcome, Result, SyncClient
+
+logger = logging.getLogger(__name__)
+
+Connection = Literal["unknown", "online", "offline"]
+
+
+@dataclass(frozen=True)
+class Backoff:
+    """Exponential backoff with "equal jitter": the delay is in ``[ceiling/2, ceiling]``.
+
+    Half the window is fixed so the wait still grows after a run of unlucky draws, and the
+    random half spreads devices that reconnect at the same moment.
+    """
+
+    base_seconds: float = 2.0
+    cap_seconds: float = 300.0
+
+    def delay(self, attempt: int, rng: random.Random) -> float:
+        ceiling = min(self.cap_seconds, self.base_seconds * 2 ** max(attempt - 1, 0))
+        return ceiling / 2 + rng.uniform(0, ceiling / 2)
+
+
+@dataclass(frozen=True)
+class _Claim:
+    id: object
+    idempotency_key: str
+    payload: str
+    payload_sha256: str
+    assets: tuple[str, str]
+
+
+class OutboxWorker:
+    def __init__(
+        self,
+        engine: Engine,
+        blobs: BlobStore,
+        client: SyncClient,
+        *,
+        backoff: Backoff | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        rng: random.Random | None = None,
+        idle_seconds: float = 30.0,
+    ) -> None:
+        self.engine = engine
+        self.blobs = blobs
+        self.client = client
+        self.backoff = backoff or Backoff()
+        self.clock = clock
+        self.rng = rng or random.Random()
+        self.idle_seconds = idle_seconds
+        self.connection: Connection = "unknown"
+        self.last_error: str | None = None
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # Thread lifecycle.
+
+    def start(self) -> None:
+        if self._thread is not None:
+            raise RuntimeError("worker already started")
+        self._thread = threading.Thread(target=self._loop, name="sync-outbox", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 10.0) -> None:
+        """Stop after the current step. A step cut short by exit is safe, as after a kill."""
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
+            self._thread = None
+
+    def wake(self) -> None:
+        """Look for due entries now, e.g. after the operator submits a session."""
+        self._wake.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                if self.run_once():
+                    continue
+            except Exception:  # keep the worker alive; the row stays pending
+                logger.exception("sync outbox step failed")
+                self._stop.wait(self.backoff.base_seconds)
+                continue
+            self._wake.wait(self._idle_wait())
+            self._wake.clear()
+
+    def _idle_wait(self) -> float:
+        with Session(self.engine) as db:
+            due = db.scalar(
+                select(func.min(SyncOutbox.next_attempt_at)).where(
+                    SyncOutbox.status == "pending", SyncOutbox.next_attempt_at.is_not(None)
+                )
+            )
+        if due is None:
+            return self.idle_seconds
+        return min(max((due - self.clock()).total_seconds(), 0.0), self.idle_seconds)
+
+    # One step.
+
+    def run_once(self) -> bool:
+        """Process the oldest due entry. Return False when nothing is due."""
+        claim = self._claim()
+        if claim is None:
+            return False
+        result = self._upload(claim)
+        self._record(claim, result)
+        return True
+
+    def _claim(self) -> _Claim | None:
+        now = self.clock()
+        with Session(self.engine) as db:
+            row = db.scalars(
+                select(SyncOutbox)
+                .where(
+                    SyncOutbox.status == "pending",
+                    SyncOutbox.next_attempt_at.is_not(None),
+                    SyncOutbox.next_attempt_at <= now,
+                )
+                .order_by(SyncOutbox.next_attempt_at, SyncOutbox.created_at)
+                .limit(1)
+            ).first()
+            if row is None:
+                return None
+            pair = db.get_one(ImagePair, row.image_pair_id)
+            row.retry_count += 1
+            row.last_attempt_at = now
+            delay = self.backoff.delay(row.retry_count, self.rng)
+            row.next_attempt_at = now + timedelta(seconds=delay)
+            claim = _Claim(
+                row.id,
+                row.idempotency_key,
+                row.payload,
+                row.payload_sha256,
+                (pair.rgb_sha256, pair.nir_sha256),
+            )
+            db.commit()  # the attempt is durable before any byte leaves the device
+        logger.info("sync attempt for %s", claim.idempotency_key)
+        return claim
+
+    def _upload(self, claim: _Claim) -> Result:
+        for digest in claim.assets:
+            try:
+                data = self.blobs.path(digest).read_bytes()
+            except OSError as exc:
+                return Result(Outcome.REJECTED, f"local blob {digest} unreadable: {exc}", False)
+            if hashlib.sha256(data).hexdigest() != digest:
+                return Result(Outcome.REJECTED, f"local blob {digest} fails its digest", False)
+            result = self.client.upload_asset(digest, data)
+            if result.outcome is not Outcome.ACK:
+                if result.outcome is Outcome.CONFLICT:  # assets are idempotent: 409 is invalid
+                    return Result(Outcome.REJECTED, result.detail, True, 409, result.body)
+                return result
+        return self.client.post_sync(
+            idempotency_key=claim.idempotency_key,
+            payload=claim.payload,
+            payload_sha256=claim.payload_sha256,
+        )
+
+    def _record(self, claim: _Claim, result: Result) -> None:
+        now = self.clock()
+        if result.reached_server:
+            self.connection = "online"
+        elif result.detail.startswith(("network", "timeout")):
+            self.connection = "offline"
+        values: dict = {"last_error": None if result.outcome is Outcome.ACK else result.detail}
+        if result.outcome is Outcome.ACK:
+            values |= {"status": "acknowledged", "acknowledged_at": now}
+        elif result.outcome is Outcome.CONFLICT:
+            values |= {"status": "quarantined_conflict", "server_response": result.body}
+        elif result.outcome is Outcome.REJECTED:
+            values |= {"status": "failed", "server_response": result.body}
+        self.last_error = values["last_error"]
+        with Session(self.engine) as db:
+            db.execute(
+                update(SyncOutbox)
+                .where(SyncOutbox.id == claim.id, SyncOutbox.status == "pending")
+                .values(**values)
+            )
+            db.commit()
+        log = logger.info if result.outcome is Outcome.ACK else logger.warning
+        log("sync %s: %s (%s)", claim.idempotency_key, result.outcome, result.detail)

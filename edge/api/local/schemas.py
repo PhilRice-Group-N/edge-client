@@ -140,7 +140,38 @@ class Health(WireModel):
     service: Literal["grainvision-edge"]
     version: str
     api_version: str
-    contract_status: Literal["accepted"]
+    contract_status: Literal["proposed"]
     data_source: Literal["fixture"]
     kiosk_ui: Literal["available", "missing"]
     lan_listener: Literal["disabled"]
+
+
+class SyncCounts(WireModel):
+    held: int = Field(ge=0, description="Waiting for the operator to submit the session")
+    queued: int = Field(ge=0, description="Submitted and waiting to upload")
+    acknowledged: int = Field(ge=0, description="Durably committed by the server")
+    quarantined_conflict: int = Field(ge=0, description="409: halted for operator review")
+    failed: int = Field(ge=0, description="Rejected as invalid: halted for operator review")
+
+
+class SyncAttention(WireModel):
+    idempotency_key: str
+    image_pair_id: UUID
+    status: Literal["quarantined_conflict", "failed"]
+    retry_count: int = Field(ge=0)
+    last_error: str | None
+    server_response: str | None
+    last_attempt_at: datetime | None
+
+
+class SyncStatus(WireModel):
+    sync: Literal["disabled", "enabled"]
+    connection: Literal["unknown", "online", "offline"]
+    inference: Literal["none"] = Field(
+        description="The edge never claims inference; results come from the server later"
+    )
+    counts: SyncCounts
+    last_acknowledged_at: datetime | None
+    next_attempt_at: datetime | None
+    last_error: str | None
+    attention: list[SyncAttention]
