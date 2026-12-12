@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 
 from edge.api.local.operations import EDGE_SERVICES_MAPPING
-from tests.test_routes import PATH_IDS, REQUESTS
+from tests.test_routes import REQUESTS, capture, new_session
 
 
 def keys(value):
@@ -18,10 +18,12 @@ def test_secret_never_echoes(client):
     sentinel = "SENTINEL-not-a-real-secret-7f3a"
     saved = client.patch("/local/settings/config", json={"deviceSecret": sentinel})
     assert saved.status_code == 204
+    session_id = new_session(client)
+    path_ids = {"sessionId": session_id, "pairId": capture(client, session_id).json()["id"]}
     for operation in EDGE_SERVICES_MAPPING:
         if operation.transport != "http":
             continue
-        path = operation.path.format(**PATH_IDS)
+        path = operation.path.format(**path_ids)
         body = (
             REQUESTS.get(operation.service, {}) if operation.method in {"post", "patch"} else None
         )

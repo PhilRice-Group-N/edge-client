@@ -13,7 +13,8 @@ def test_static_bundle(tmp_path):
     (dist / "index.html").write_text("<html>kiosk</html>")
     (dist / "assets" / "app.js").write_text("console.log('fixture')")
     with TestClient(
-        create_app(Settings(kiosk_dist_dir=dist)), base_url="http://127.0.0.1"
+        create_app(Settings(kiosk_dist_dir=dist, data_dir=tmp_path / "data")),
+        base_url="http://127.0.0.1",
     ) as client:
         assert client.get("/").text == "<html>kiosk</html>"
         asset = client.get("/assets/app.js")

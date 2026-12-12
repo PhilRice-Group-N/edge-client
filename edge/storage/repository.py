@@ -3,8 +3,10 @@
 import hashlib
 import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from edge.storage.blobs import BlobStore
@@ -46,8 +48,14 @@ def record_pair(
     exposure_us: int | None = None,
     analogue_gain: float | None = None,
     illumination: str | None = None,
+    position: int | None = None,
+    provenance: dict[str, Any] | None = None,
+    replaces: UUID | None = None,
 ) -> ImagePair:
     """Store both originals, then commit the pair and its outbox row in one transaction.
+
+    ``replaces`` names a pair (and its outbox row) that the same commit deletes: a retake never
+    leaves both pairs, or neither.
 
     The blobs land first, so a crash before the commit leaves an unreferenced blob, never a row
     without its blob. A held outbox row (``next_attempt_at`` NULL) waits for the operator to
@@ -76,6 +84,8 @@ def record_pair(
         analogue_gain=analogue_gain,
         illumination=illumination,
         captured_at=captured_at,
+        position=position,
+        provenance=provenance,
     )
     key = f"capture_pair_upload:{pair.id}"
     # shortcut: the canonical body and what payload_sha256 covers are provisional; align them
@@ -94,6 +104,8 @@ def record_pair(
         sort_keys=True,
         separators=(",", ":"),
     )
+    if replaces is not None:
+        delete_pair_rows(db, replaces)
     db.add_all(
         [
             pair,
@@ -112,3 +124,17 @@ def record_pair(
         db.rollback()
         raise
     return pair
+
+
+def delete_pair_rows(db: Session, pair_id: UUID) -> None:
+    """Delete a pair and its outbox rows without committing. Its blobs stay on disk.
+
+    Refuses a pair with an outbox row already released for sync: that data must reach the server.
+    """
+    released = select(SyncOutbox.id).where(
+        SyncOutbox.image_pair_id == pair_id, SyncOutbox.next_attempt_at.is_not(None)
+    )
+    if db.scalar(released.limit(1)) is not None:
+        raise ValueError(f"pair {pair_id} is already queued for sync")
+    db.execute(delete(SyncOutbox).where(SyncOutbox.image_pair_id == pair_id))
+    db.execute(delete(ImagePair).where(ImagePair.id == pair_id))

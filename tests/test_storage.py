@@ -35,7 +35,7 @@ def test_fresh_database_migrates_to_the_models(storage):
     engine, _ = storage
     with engine.connect() as connection:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0001"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
     assert {"capture_sessions", "image_pairs", "sync_outbox"} <= set(
         inspect(engine).get_table_names()
     )
@@ -296,3 +296,50 @@ def test_check_reports_a_malformed_digest_without_crashing(storage, tmp_path):
     assert any("malformed digest" in problem for problem in problems)
     engine.dispose()
     assert main([str(tmp_path / "data")]) == 1
+
+
+def test_delete_pair_rows_refuses_a_pair_released_for_sync(storage):
+    from edge.storage.repository import delete_pair_rows
+
+    engine, blobs = storage
+    with Session(engine) as db:
+        session = create_session(db, name="Training", storage_label="training")
+        pair = capture(db, blobs, session.id, held=False)
+        with pytest.raises(ValueError, match="queued for sync"):
+            delete_pair_rows(db, pair.id)
+
+
+def test_migrations_round_trip_with_rows(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+
+    from edge.storage.db import MIGRATIONS, make_engine
+
+    engine = make_engine(tmp_path / "rt.sqlite3")
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS))
+
+    def run(step, revision):
+        with engine.connect() as connection:
+            config.attributes["connection"] = connection
+            step(config, revision)
+
+    run(command.upgrade, "0001")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO capture_sessions (id, name, storage_label, created_at) "
+            "VALUES ('s1', 'n', 'l', '2026-01-01 00:00:00')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO image_pairs (id, session_id, capture_source, is_synthetic, rgb_sha256, "
+            "nir_sha256, qc_status, captured_at, created_at) VALUES ('p1', 's1', "
+            f"'dataset_replay', 1, '{'a' * 64}', '{'b' * 64}', 'not_run', "
+            "'2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+        )
+    run(command.upgrade, "0002")
+    run(command.downgrade, "0001")
+    run(command.upgrade, "0002")
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT count(*) FROM image_pairs").scalar() == 1
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+    engine.dispose()

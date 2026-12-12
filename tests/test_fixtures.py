@@ -9,7 +9,7 @@ def test_all_fixtures_validate():
         TypeAdapter(model).validate_python(fixture(operation_id))
 
 
-def test_media_links(client):
+def test_media_links():
     pairs = []
     for operation_id in FIXTURE_MODELS:
         obj = fixture(operation_id)
@@ -20,7 +20,5 @@ def test_media_links(client):
     for pair in pairs:
         assert pair.source == "synthetic"
         for url in (pair.rgb_url, pair.nir_url):
+            # Example links only: served media is tested in test_routes.
             assert url.startswith("/local/media/")
-            response = client.get(url)
-            assert response.status_code == 200
-            assert response.headers["content-type"].startswith("image/svg+xml")

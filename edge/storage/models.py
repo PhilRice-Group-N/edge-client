@@ -67,6 +67,7 @@ class CaptureSession(Base):
     variety: Mapped[str | None]
     storage_label: Mapped[str]
     device_id: Mapped[UUID | None]  # no FK: DEVICES arrives with EDGE-M2-01 #12
+    submitted_at: Mapped[datetime | None]  # set once; a submitted session is read-only
     created_at: Mapped[datetime] = mapped_column(default=_now)
 
 
@@ -90,6 +91,8 @@ class ImagePair(Base):
     qc_status: Mapped[str] = mapped_column(default="not_run")
     qc_flags: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     captured_at: Mapped[datetime]
+    position: Mapped[int | None]  # slot within the session; a retake reuses the slot
+    provenance: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # replay: original + replay
     created_at: Mapped[datetime] = mapped_column(default=_now)
 
 

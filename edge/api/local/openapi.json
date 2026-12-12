@@ -619,7 +619,7 @@
     }
   },
   "info": {
-    "description": "Accepted /local contract v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement). Every operation returns stateless synthetic fixtures; there is no persistence, capture, QC, inference or sync.",
+    "description": "Accepted /local contract v0.1.0 (Project Owner decision with an owner exception for Shared Edge and kiosk-ui agreement). Sessions, pairs and training captures persist locally from a synthetic simulated or dataset-replay capture backend; device and settings operations return synthetic fixtures. There is no hardware capture, QC, inference or sync.",
     "title": "GrainVision local edge API",
     "version": "0.1.0",
     "x-contract-status": "accepted"

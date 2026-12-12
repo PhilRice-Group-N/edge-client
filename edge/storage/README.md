@@ -1,8 +1,10 @@
 # `edge/storage`: local persistence (EDGE-M1-02 #5)
 
 SQLAlchemy 2 + Alembic on SQLite WAL, a SHA-256 content-addressed blob store, and the
-`sync_outbox` table (ADR-2). It is a library: no `/local` route uses it yet. #6 wires the
-session and pair endpoints to it, and #8 builds the outbox worker on it.
+`sync_outbox` table (ADR-2). The `/local` session, pair and training routes use it (#6), and
+#8 builds the outbox worker on it. Migration 0002 adds `capture_sessions.submitted_at`,
+`image_pairs.position` (a retake keeps its slot) and `image_pairs.provenance` (replay keeps the
+original capture record under `original` and its own metadata under `replay`).
 
 **The schema is proposed.** It is edge-owned but must stay aligned with the contracts ERD, so it
 needs Shared Edge approval before it is final.
