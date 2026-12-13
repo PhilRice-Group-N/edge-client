@@ -78,6 +78,7 @@ def open_backend(settings: Settings):
                 settings.legacy_pi_white_exposure_us,
                 settings.legacy_pi_white_gain,
                 ev=settings.legacy_pi_white_ev,
+                lens_position=settings.legacy_pi_white_lens_position,
             ),
             "nir": Exposure(
                 settings.legacy_pi_nir_exposure_us,

@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     legacy_pi_white_exposure_us: int = Field(default=20_000, gt=0)
     legacy_pi_white_gain: float = Field(default=2.0, ge=1.0)
     legacy_pi_white_ev: float | None = None
+    legacy_pi_white_lens_position: float | None = None
     legacy_pi_nir_exposure_us: int = Field(default=40_000, gt=0)
     legacy_pi_nir_gain: float = Field(default=2.0, ge=1.0)
     legacy_pi_nir_ev: float | None = None
