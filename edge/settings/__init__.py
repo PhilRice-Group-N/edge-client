@@ -44,12 +44,15 @@ class Settings(BaseSettings):
     legacy_pi_power_pin: int | None = Field(default=None, ge=0, le=27)
     legacy_pi_power_on_level: int | None = Field(default=None, ge=0, le=1)
     # Fixed manual exposure per channel: auto exposure and auto gain stay off.
+    legacy_pi_settle_ms: int = Field(default=2000, gt=0)
     legacy_pi_white_exposure_us: int = Field(default=20_000, gt=0)
     legacy_pi_white_gain: float = Field(default=2.0, ge=1.0)
+    legacy_pi_white_auto_exposure: bool = False
     legacy_pi_white_ev: float | None = None
     legacy_pi_white_lens_position: float | None = None
     legacy_pi_nir_exposure_us: int = Field(default=40_000, gt=0)
     legacy_pi_nir_gain: float = Field(default=2.0, ge=1.0)
+    legacy_pi_nir_auto_exposure: bool = False
     legacy_pi_nir_ev: float | None = None
     legacy_pi_nir_lens_position: float | None = None
 
