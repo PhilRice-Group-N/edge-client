@@ -69,7 +69,7 @@ export function PreviewDialog({
           {view !== 'rgb' && img(pair.nirUrl, 'NIR 850 nm image')}
         </div>
         <p className="text-sm text-fg-muted">
-          Sample {pair.index} · {formatTime(pair.capturedAt)} · Synthetic
+          Sample {pair.index} · {formatTime(pair.capturedAt)} · {pair.source === 'genuine' ? 'Genuine' : 'Synthetic'}
         </p>
         {shownError && <Banner>{ERROR_TEXT[shownError]}</Banner>}
         <div className="flex items-center justify-between gap-3">

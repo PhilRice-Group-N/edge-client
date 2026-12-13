@@ -1,11 +1,10 @@
-"""Local contract v0.4.0 (proposed): accepted v0.1.0 plus ``GET /local/sync/status`` (#8), the
-device credential state (#12) and the session's api-server sample (#13)."""
+"""Local contract v0.5.0 (proposed): v0.4.0 plus genuine replay source labels."""
 
 from fastapi import APIRouter
 
 from edge.api.local.routes import router as routes_router
 
-LOCAL_API_VERSION = "0.4.0"
+LOCAL_API_VERSION = "0.5.0"
 ACCEPTED_API_VERSION = "0.1.0"  # the last version with an owner decision
 
 

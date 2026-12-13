@@ -37,7 +37,7 @@ export type KioskState = {
   resetDevice(): Promise<void>
 
   setOperator(name: string | null): void
-  startSession(input: { name: string; variety: string | null }): Promise<Session>
+  startSession(input: { name: string; variety: string | null; sampleId?: string | null }): Promise<Session>
   capturePair(): Promise<void>
   recapturePair(pairId: string): Promise<string | null>
   deletePair(pairId: string): Promise<boolean>
@@ -132,8 +132,8 @@ export const useKiosk = create<KioskState>((set, get) => ({
   setOperator(name) {
     set({ operatorName: name?.trim() || null })
   },
-  async startSession({ name, variety }) {
-    const session = await services.sessions.create({ operatorName: get().operatorName, name, variety })
+  async startSession({ name, variety, sampleId }) {
+    const session = await services.sessions.create({ operatorName: get().operatorName, name, variety, sampleId: sampleId ?? null })
     set({ session, capture: { ...noError }, submit: { status: 'idle', step: null, error: null, queuedPairs: 0 } })
     return session
   },
