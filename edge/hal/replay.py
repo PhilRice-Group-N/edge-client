@@ -62,10 +62,6 @@ class DatasetReplayBackend(CaptureBackend):
         super().__init__()
         raw = manifest_path.read_bytes()
         self.manifest = ReplayManifest.model_validate_json(raw)
-        if not all(pair.synthetic for pair in self.manifest.pairs):
-            # Genuine pairs need the owner's usage rights, and /local v0.1.0 can only say
-            # source "synthetic": replaying them needs contract v0.2.0.
-            raise ValueError("replay of genuine pairs is not authorized yet")
         self.root = manifest_path.parent.resolve()
         self.manifest_name = manifest_path.name
         self.manifest_sha256 = hashlib.sha256(raw).hexdigest()

@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -298,6 +298,9 @@ def test_replay_backend_over_http(tmp_path):
     from edge.hal.replay import write_synthetic_manifest
 
     manifest = write_synthetic_manifest(tmp_path / "set", count=2)
+    data = json.loads(manifest.read_text())
+    data["pairs"][1]["synthetic"] = False  # test images remain synthetic; only the flag exercises mapping
+    manifest.write_text(json.dumps(data))
     settings = Settings(
         kiosk_dist_dir=tmp_path / "missing",
         data_dir=tmp_path / "data",
@@ -308,11 +311,17 @@ def test_replay_backend_over_http(tmp_path):
         session_id = new_session(client)
         response = capture(client, session_id)
         assert response.status_code == 201
+        assert response.json()["source"] == "synthetic"
         media = client.get(response.json()["rgbUrl"])
         assert media.status_code == 200
         assert b"SYNTHETIC RGB" in media.content
-        nir = tmp_path / "set" / json.loads(manifest.read_text())["pairs"][1]["nir"]
+        genuine = capture(client, session_id)
+        assert (genuine.status_code, genuine.json()["source"]) == (201, "genuine")
+        with Db(client.app.state.engine) as db:
+            pair = db.get(ImagePair, UUID(genuine.json()["id"]))
+            assert (pair.capture_source, pair.is_synthetic) == ("dataset_replay", False)
+        nir = tmp_path / "set" / data["pairs"][0]["nir"]
         nir.write_bytes(nir.read_bytes() + b" tampered")
         failed = capture(client, session_id)
         assert (failed.status_code, failed.json()["error"]["code"]) == (503, "unreachable")
-        assert len(client.delete(f"/local/sessions/{session_id}/pairs/x").json()["pairs"]) == 1
+        assert len(client.delete(f"/local/sessions/{session_id}/pairs/x").json()["pairs"]) == 2

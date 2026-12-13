@@ -76,6 +76,22 @@ def test_replayed_pair_is_stored_with_its_original_digests(tmp_path, storage):
         assert pair.provenance["original"] == entry["provenance"]
 
 
+def test_mixed_replay_stores_each_manifest_source(tmp_path, storage):
+    engine, blobs = storage
+    manifest = edit_manifest(
+        write_synthetic_manifest(tmp_path / "set", count=2),
+        lambda data: data["pairs"][1].update(synthetic=False),
+    )
+    backend = DatasetReplayBackend(manifest)
+    with Db(engine) as db:
+        session = create_session(db, name="Replay", storage_label="replay", sample_id=SAMPLE)
+        pairs = [capture_pair(db, blobs, backend, QC, session.id)[0] for _ in range(2)]
+        assert [(p.capture_source, p.is_synthetic) for p in pairs] == [
+            ("dataset_replay", True),
+            ("dataset_replay", False),
+        ]
+
+
 def test_digest_mismatch_is_rejected_and_nothing_is_stored(tmp_path, storage):
     engine, blobs = storage
     manifest = write_synthetic_manifest(tmp_path / "set", count=2)
@@ -96,7 +112,6 @@ def test_digest_mismatch_is_rejected_and_nothing_is_stored(tmp_path, storage):
 @pytest.mark.parametrize(
     "change,error",
     [
-        (lambda m: m["pairs"][0].update(synthetic=False), ValueError),
         (lambda m: m["pairs"][0].pop("synthetic"), ValidationError),
         (lambda m: m["pairs"][0].update(rgb="../outside.svg"), ValueError),
         (lambda m: m["pairs"][0].update(rgb_sha256="ABC"), ValidationError),

@@ -1,7 +1,7 @@
 export type Region = { id: string; name: string }
 export type Mode = 'production' | 'training'
 export type Device = { id: string; name: string; regionId: string; mode: Mode }
-export type CapturePair = { id: string; index: number; capturedAt: string; rgbUrl: string; nirUrl: string; source: 'synthetic' }
+export type CapturePair = { id: string; index: number; capturedAt: string; rgbUrl: string; nirUrl: string; source: 'synthetic' | 'genuine' }
 export type Session = { id: string; operatorName: string | null; name: string; variety: string | null; storageLabel: string; pairs: CapturePair[] }
 export type SubmitStep = 'saving' | 'queued'
 export type EdgeConfig = { deviceId: string; apiBaseUrl: string; edgeMode: Mode; deviceSecretSet: boolean }

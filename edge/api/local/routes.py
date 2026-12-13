@@ -1,5 +1,4 @@
-"""Local contract v0.4.0 (proposed): the accepted v0.1.0, the sync queue status (#8), the
-device credential state (#12) and the session's api-server sample (#13).
+"""Local contract v0.5.0 (proposed): v0.4.0 plus genuine replay source labels.
 
 Sessions, pairs, training, media and local stats use local storage and the capture backend
 (EDGE-M1-03 #6). Registration reads the credential enrolled at the device console (#12); the
@@ -91,16 +90,13 @@ def as_uuid(value: str | None) -> UUID | None:
 
 
 def pair_dto(pair: ImagePair, index: int) -> s.CapturePair:
-    # shortcut: v0.1.0 can only say "synthetic"; genuine pairs need contract v0.2.0 first.
-    if not pair.is_synthetic:
-        raise RuntimeError("genuine pairs cannot be served by /local v0.1.0")
     return s.CapturePair(
         id=str(pair.id),
         index=index,
         captured_at=pair.captured_at,
         rgb_url=f"/local/media/pairs/{pair.id}/rgb",
         nir_url=f"/local/media/pairs/{pair.id}/nir",
-        source="synthetic",
+        source="synthetic" if pair.is_synthetic else "genuine",
     )
 
 

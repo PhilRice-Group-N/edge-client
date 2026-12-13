@@ -42,7 +42,7 @@ class CapturePair(WireModel):
     captured_at: datetime
     rgb_url: str = Field(pattern=r"^/local/media/pairs/[A-Za-z0-9_-]+/rgb$")
     nir_url: str = Field(pattern=r"^/local/media/pairs/[A-Za-z0-9_-]+/nir$")
-    source: Literal["synthetic"]
+    source: Literal["synthetic", "genuine"]
 
 
 class Session(WireModel):
