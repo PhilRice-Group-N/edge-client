@@ -1,6 +1,6 @@
 # `/local` contract v0.1.0 (accepted), v0.2.0–v0.5.0 (proposed)
 
-**v0.5.0 (proposed, EDGE-M1-08a #11)** builds on v0.4.0. A replay manifest must still
+**v0.5.0 (proposed, EDGE-M1-08 #11, owner-authorized 2026-12-13)** builds on v0.4.0. A replay manifest must still
 declare each pair's `synthetic` flag; `CapturePair.source` now reports `"synthetic"` or
 `"genuine"` from that flag. The edge stores genuine replay pairs with their original
 provenance and `capture_source: dataset_replay`, after Capture QC. This revision does not
@@ -45,8 +45,8 @@ unversioned `/local/...`; `info.version` carried `0.1.0`. Since EDGE-M1-03 #6, s
 training captures, media and local stats persist in local storage (`edge/storage`) and come from
 the capture backend (`edge/hal`): `GV_EDGE_CAPTURE_BACKEND=simulated` (default) or `replay`
 (Mode A, `GV_EDGE_REPLAY_MANIFEST`). Under accepted v0.1.0, every pair was synthetic;
-proposed v0.5.0 reports genuine replay pairs as genuine. Dataset usage rights remain the
-operator's responsibility. Device and settings operations still return fixtures and discard input. There is
+proposed v0.5.0 reports genuine replay pairs as genuine. Replaying genuine pairs still needs the owner's usage rights for that dataset (granted for
+the legacy-pilot pairs on 2026-12-13). Device and settings operations still return fixtures and discard input. There is
 no hardware capture, inference, or device-secret storage. Every capture passes Capture QC in the
 pinned `grainvision_core` first (`edge/qc`, #7); a failed pair returns `422 capture_qc_failed`
 with the causes in `message` and is not stored. Submitted pairs are queued for the
