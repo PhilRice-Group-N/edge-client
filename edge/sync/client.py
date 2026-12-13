@@ -18,6 +18,7 @@ from edge.sync.payload import EVENT_TYPE
 ASSETS_PATH = "/v1/edge/assets/{sha256}"
 SAMPLES_PATH = "/v1/edge/samples"
 SYNC_PATH = "/v1/edge/sync"
+RUNS_PATH = "/v1/edge/runs"
 ACK_STATUSES = {201: "committed", 200: "acknowledged_replay"}
 UUID_FIELDS = ("device_id", "image_pair_id")  # the only echoes compared case-insensitively
 REJECTED_STATUSES = (400, 403, 413, 415, 422)  # 403 is per entry: device auth only ever sends 401
@@ -107,6 +108,43 @@ class SyncClient:
         """
         params = {"limit": limit} | ({"after": after} if after else {})
         response = self._http.get(SAMPLES_PATH, params=params)
+        response.raise_for_status()
+        return response.json()
+
+    def enqueue_run(
+        self,
+        *,
+        image_pair_id: str,
+        model_artifact_id: str,
+        idempotency_key: str,
+        quantification_paradigm: str = "paradigm_1_end_to_end",
+        runtime_config: dict | None = None,
+    ) -> dict:
+        """Submit ``POST /v1/edge/runs`` for hybrid host inference. Raises on non-2xx."""
+        body = {
+            "idempotency_key": idempotency_key,
+            "image_pair_id": image_pair_id,
+            "model_artifact_id": model_artifact_id,
+            "quantification_paradigm": quantification_paradigm,
+            "runtime_config": runtime_config if runtime_config is not None else {},
+        }
+        response = self._http.post(RUNS_PATH, json=body)
+        response.raise_for_status()
+        return response.json()
+
+    def get_run(
+        self,
+        run_id: str,
+        *,
+        after: int | None = None,
+        limit: int = 50,
+        projection: str = "full",
+    ) -> dict:
+        """Read ``GET /v1/edge/runs/{run_id}`` for this device. Raises on non-200."""
+        params: dict[str, int | str] = {"limit": limit, "projection": projection}
+        if after is not None:
+            params["after"] = after
+        response = self._http.get(f"{RUNS_PATH}/{run_id}", params=params)
         response.raise_for_status()
         return response.json()
 

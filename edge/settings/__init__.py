@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     # pairs are stored but fail to sync.
     # shortcut: one setting until OD-16 decides how lots are registered.
     training_sample_id: UUID | None = None
+    # Hybrid host inference model artifact ID (DEMO-E2E / #16 presentation authorization).
+    hybrid_model_artifact_id: UUID | None = None
 
     @field_validator("host")
     @classmethod

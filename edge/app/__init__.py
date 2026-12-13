@@ -56,7 +56,12 @@ def make_worker(
         timeout=settings.sync_timeout_seconds,
     )
     backoff = Backoff(settings.sync_backoff_base_seconds, settings.sync_backoff_cap_seconds)
-    return OutboxWorker(engine, blobs, client, backoff=backoff)
+    hybrid_model = (
+        str(settings.hybrid_model_artifact_id) if settings.hybrid_model_artifact_id else None
+    )
+    return OutboxWorker(
+        engine, blobs, client, backoff=backoff, hybrid_model_artifact_id=hybrid_model
+    )
 
 
 def open_backend(settings: Settings):
