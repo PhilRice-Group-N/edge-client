@@ -20,6 +20,14 @@ afterEach(() => {
 })
 
 describe('http services', () => {
+  it('sends the session sample ID in the create request', async () => {
+    fetchMock.mockResolvedValue(json(201, { id: 's1' }))
+    await createHttpServices().sessions.create({ operatorName: null, name: 'Batch', variety: null, sampleId: '5a3b1e00-0000-4000-8000-000000000001' })
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ operatorName: null, name: 'Batch', variety: null, sampleId: '5a3b1e00-0000-4000-8000-000000000001' }),
+    })
+  })
   it('calls relative /local paths and sends camelCase JSON bodies', async () => {
     fetchMock.mockResolvedValue(json(201, { id: 'p1' }))
     await createHttpServices().capture.capturePair('s 1', 'p0')

@@ -15,6 +15,16 @@ beforeEach(() => {
 })
 
 describe('kiosk store', () => {
+  it('passes an entered sample ID and sends null when empty', async () => {
+    const store = await freshStore()
+    const { services } = await import('@/services')
+    const create = vi.spyOn(services.sessions, 'create')
+    const sampleId = '5a3b1e00-0000-4000-8000-000000000001'
+    await store.getState().startSession({ name: 'With sample', variety: null, sampleId })
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ sampleId }))
+    await store.getState().startSession({ name: 'Without sample', variety: null, sampleId: null })
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ sampleId: null }))
+  })
   it('runs the session lifecycle: start, capture, delete, submit', async () => {
     const store = await freshStore()
     const k = store.getState()

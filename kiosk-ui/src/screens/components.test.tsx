@@ -29,6 +29,14 @@ describe('components', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Session name is required')
     expect(screen.queryByText('Starting…')).not.toBeInTheDocument()
   })
+  it('blocks an invalid sample ID', async () => {
+    render(<Details />)
+    await userEvent.type(screen.getByLabelText('Session name *'), 'Batch A')
+    await userEvent.type(screen.getByLabelText('Sample ID (optional)'), 'invalid')
+    await userEvent.click(screen.getByRole('button', { name: 'Start Session' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid UUID')
+    expect(screen.queryByText('Starting…')).not.toBeInTheDocument()
+  })
   it('Claim only enables for a valid UUID', async () => {
     render(<Claim />)
     const btn = screen.getByRole('button', { name: 'Claim Device' })
