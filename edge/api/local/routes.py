@@ -115,14 +115,17 @@ def session_dto(db: Db, session: CaptureSession) -> s.Session:
 def health(request: Request) -> dict:
     from edge.api.local import LOCAL_API_VERSION
 
-    dist = request.app.state.settings.kiosk_dist_dir
+    settings = request.app.state.settings
+    dist = settings.kiosk_dist_dir
+    # Capture provenance only (not scientific validity): live legacy_pi frames are genuine.
+    data_source = "genuine" if settings.capture_backend == "legacy_pi" else "fixture"
     return {
         "status": "ok",
         "service": "grainvision-edge",
         "version": __version__,
         "apiVersion": LOCAL_API_VERSION,
         "contractStatus": "proposed",
-        "dataSource": "fixture",
+        "dataSource": data_source,
         "kioskUi": "available" if (dist / "index.html").is_file() else "missing",
         "lanListener": "disabled",
     }

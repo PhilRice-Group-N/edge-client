@@ -10,6 +10,7 @@ import type { Scenario } from './scenario'
 
 export function createMockServices(sc: Scenario): EdgeServices {
   return {
+    health: { dataSource: async () => 'fixture' },
     device: createDevice(sc),
     capture: createCapture(sc),
     sessions: createSessions(sc),

@@ -1,4 +1,4 @@
-import type { CapturePair, Device, EdgeConfig, EdgeServices, Region, Session, SyncStatus } from '../types'
+import type { CapturePair, DataSource, Device, EdgeConfig, EdgeServices, Region, Session, SyncStatus } from '../types'
 import { getTheme, setTheme } from '../theme'
 import { request, seg } from './client'
 
@@ -44,6 +44,9 @@ export function pollButton(intervalMs = 300): EdgeServices['capture']['onButtonP
 
 export function createHttpServices(): EdgeServices {
   return {
+    health: {
+      dataSource: async () => (await request<{ dataSource: DataSource }>('GET', '/local/health')).dataSource,
+    },
     device: {
       getRegistration: async () => (await request<{ device: Device | null }>('GET', '/local/device/registration')).device,
       listRegions: () => request<Region[]>('GET', '/local/regions'),

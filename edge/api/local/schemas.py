@@ -142,7 +142,7 @@ class Health(WireModel):
     version: str
     api_version: str
     contract_status: Literal["proposed"]
-    data_source: Literal["fixture"]
+    data_source: Literal["fixture", "genuine"]
     kiosk_ui: Literal["available", "missing"]
     lan_listener: Literal["disabled"]
 

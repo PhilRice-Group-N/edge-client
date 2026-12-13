@@ -294,7 +294,10 @@
             "type": "string"
           },
           "dataSource": {
-            "const": "fixture",
+            "enum": [
+              "fixture",
+              "genuine"
+            ],
             "title": "Datasource",
             "type": "string"
           },

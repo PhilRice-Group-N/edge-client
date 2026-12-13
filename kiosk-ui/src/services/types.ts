@@ -6,6 +6,8 @@ export type Session = { id: string; operatorName: string | null; name: string; v
 export type SubmitStep = 'saving' | 'queued'
 export type EdgeConfig = { deviceId: string; apiBaseUrl: string; edgeMode: Mode; deviceSecretSet: boolean }
 export type Theme = 'dark' | 'light'
+/** Capture provenance reported by /local/health (not scientific validity). */
+export type DataSource = 'fixture' | 'genuine'
 /** The part of `GET /local/sync/status` the kiosk shows; the wire also carries `attention` and `nextAttemptAt`. */
 export type SyncStatus = {
   device: 'unregistered' | 'registered' | 'unauthorized'
@@ -41,6 +43,7 @@ export class ServiceError extends Error {
 }
 
 export interface EdgeServices {
+  health: { dataSource(): Promise<DataSource> }
   device: {
     getRegistration(): Promise<Device | null>
     listRegions(): Promise<Region[]>

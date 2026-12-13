@@ -45,7 +45,7 @@ export function PreviewDialog({
   const img = (src: string, alt: string) => <img src={src} alt={alt} className="min-h-0 min-w-0 flex-1 rounded-md object-contain" />
   return (
     <Dialog open onOpenChange={(o) => !o && !recapturing && !deleting && handleClose()}>
-      <DialogContent title={`Sample ${pair.index}`} right={<DemoBadge />} full>
+      <DialogContent title={`Sample ${pair.index}`} right={<DemoBadge source={pair.source} />} full>
         <div role="tablist" className="flex gap-2">
           {TABS.map((t) => (
             <button
