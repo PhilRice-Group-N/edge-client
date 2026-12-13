@@ -38,6 +38,9 @@ TOLERANCE = 0.05
 class Exposure:
     exposure_us: int
     analogue_gain: float
+    ev: float | None = None
+    lens_position: float | None = None
+    auto_exposure: bool = False
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,8 @@ class Frame:
 def matches(wanted: Exposure, exposure_us: float | None, gain: float | None) -> bool:
     if exposure_us is None or gain is None:
         return False
+    if wanted.auto_exposure:
+        return abs(gain - wanted.analogue_gain) / wanted.analogue_gain <= 0.15
     return (
         abs(exposure_us - wanted.exposure_us) <= wanted.exposure_us * TOLERANCE
         and abs(gain - wanted.analogue_gain) <= wanted.analogue_gain * TOLERANCE
@@ -184,18 +189,24 @@ class RpicamStillCamera:
     The frame's own metadata (``--metadata``) supplies the recorded exposure and gain.
     """
 
-    def __init__(self, timeout_s: float = 20.0) -> None:
+    def __init__(self, timeout_s: float = 20.0, settle_ms: int = 2000) -> None:
         self._timeout_s = timeout_s
+        self._settle_ms = settle_ms
 
     def capture(self, exposure: Exposure) -> Frame:
         with tempfile.TemporaryDirectory() as tmp:
             image, meta = Path(tmp, "frame.png"), Path(tmp, "meta.json")
             command = [
-                "rpicam-still", "-n", "-t", "2000", "-e", "png", "-o", str(image),
-                "--shutter", str(exposure.exposure_us),
+                "rpicam-still", "-n", "-t", str(self._settle_ms), "-e", "png", "-o", str(image),
                 "--gain", str(exposure.analogue_gain),
                 "--metadata", str(meta), "--metadata-format", "json",
             ]  # fmt: skip
+            if not exposure.auto_exposure:
+                command.extend(["--shutter", str(exposure.exposure_us)])
+            if exposure.ev is not None:
+                command.extend(["--ev", str(exposure.ev)])
+            if exposure.lens_position is not None:
+                command.extend(["--autofocus-mode", "manual", "--lens-position", str(exposure.lens_position)])
             try:
                 subprocess.run(command, capture_output=True, timeout=self._timeout_s, check=True)
                 data = json.loads(meta.read_text())
@@ -317,12 +328,13 @@ def open_legacy_pi(
     camera: Literal["picamera2", "rpicam-still"],
     levels: RelayLevels | None,
     exposures: dict[Channel, Exposure],
+    settle_ms: int = 2000,
 ) -> LegacyPiBackend:
     """Real hardware. ``levels`` None keeps the relay untouched (disarmed)."""
     illumination: Illumination = (
         GpioRelayIllumination(levels) if levels is not None else DisarmedIllumination()
     )
-    cam: Camera = Picamera2Camera() if camera == "picamera2" else RpicamStillCamera()
+    cam: Camera = Picamera2Camera() if camera == "picamera2" else RpicamStillCamera(settle_ms=settle_ms)
     backend = LegacyPiBackend(cam, illumination, exposures, provenance={"camera": camera})
     backend.attach_button()
     return backend
