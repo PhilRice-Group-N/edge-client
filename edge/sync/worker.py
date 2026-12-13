@@ -85,6 +85,7 @@ class OutboxWorker:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         rng: random.Random | None = None,
         idle_seconds: float = 30.0,
+        hybrid_model_artifact_id: str | None = None,
     ) -> None:
         self.engine = engine
         self.blobs = blobs
@@ -93,6 +94,7 @@ class OutboxWorker:
         self.clock = clock
         self.rng = rng or random.Random()
         self.idle_seconds = idle_seconds
+        self.hybrid_model_artifact_id = hybrid_model_artifact_id
         self.connection: Connection = "unknown"
         self.last_error: str | None = None
         self.unauthorized = False  # paused until re-enrollment and restart
@@ -158,7 +160,28 @@ class OutboxWorker:
             return False
         result = self._upload(claim)
         self._record(claim, result)
+        if result.outcome is Outcome.ACK and self.hybrid_model_artifact_id:
+            self._enqueue_hybrid(claim.image_pair_id)
         return True
+
+    def _enqueue_hybrid(self, image_pair_id: str) -> None:
+        assert self.hybrid_model_artifact_id is not None
+        key = f"hybrid:{image_pair_id}:{self.hybrid_model_artifact_id}"
+        try:
+            receipt = self.client.enqueue_run(
+                image_pair_id=image_pair_id,
+                model_artifact_id=self.hybrid_model_artifact_id,
+                idempotency_key=key,
+            )
+            logger.info(
+                "hybrid run enqueued: run_id=%s job_id=%s pair_id=%s model=%s",
+                receipt.get("run_id"),
+                receipt.get("job_id"),
+                image_pair_id,
+                self.hybrid_model_artifact_id,
+            )
+        except Exception:
+            logger.warning("hybrid run enqueue failed for pair %s", image_pair_id, exc_info=True)
 
     def _claim(self) -> _Claim | None:
         now = self.clock()
