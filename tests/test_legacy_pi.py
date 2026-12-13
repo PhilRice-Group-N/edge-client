@@ -207,3 +207,31 @@ def test_arming_needs_verified_three_states(monkeypatch):
         Settings()
     monkeypatch.setenv("GV_EDGE_LEGACY_PI_RELAY_NIR_LEVEL", "0")
     assert Settings().legacy_pi_power_pin == 22
+
+
+def test_rpicam_still_optional_ev_and_lens_position(monkeypatch, tmp_path):
+    import json
+    from pathlib import Path
+    from unittest.mock import MagicMock
+    from edge.hal.legacy_pi import Exposure, RpicamStillCamera
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        out_idx = cmd.index("-o") + 1
+        meta_idx = cmd.index("--metadata") + 1
+        Path(cmd[out_idx]).write_bytes(b"png")
+        Path(cmd[meta_idx]).write_text(json.dumps({"ExposureTime": 40000, "AnalogueGain": 2.0}))
+        return MagicMock(returncode=0)
+
+    monkeypatch.setattr("edge.hal.legacy_pi.subprocess.run", fake_run)
+    cam = RpicamStillCamera()
+    cam.capture(Exposure(40000, 2.0))
+    assert "--ev" not in calls[0]
+    assert "--lens-position" not in calls[0]
+
+    cam.capture(Exposure(40000, 2.0, ev=0.0, lens_position=9.5))
+    assert "--ev" in calls[1] and "0.0" in calls[1]
+    assert "--autofocus-mode" in calls[1] and "manual" in calls[1]
+    assert "--lens-position" in calls[1] and "9.5" in calls[1]

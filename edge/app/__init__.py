@@ -74,8 +74,17 @@ def open_backend(settings: Settings):
                 power_on=settings.legacy_pi_power_on_level,
             )
         exposures = {
-            "white": Exposure(settings.legacy_pi_white_exposure_us, settings.legacy_pi_white_gain),
-            "nir": Exposure(settings.legacy_pi_nir_exposure_us, settings.legacy_pi_nir_gain),
+            "white": Exposure(
+                settings.legacy_pi_white_exposure_us,
+                settings.legacy_pi_white_gain,
+                ev=settings.legacy_pi_white_ev,
+            ),
+            "nir": Exposure(
+                settings.legacy_pi_nir_exposure_us,
+                settings.legacy_pi_nir_gain,
+                ev=settings.legacy_pi_nir_ev,
+                lens_position=settings.legacy_pi_nir_lens_position,
+            ),
         }
         return open_legacy_pi(settings.legacy_pi_camera, levels, exposures)
     return SimulatedBackend()

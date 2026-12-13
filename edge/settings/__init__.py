@@ -46,8 +46,11 @@ class Settings(BaseSettings):
     # Fixed manual exposure per channel: auto exposure and auto gain stay off.
     legacy_pi_white_exposure_us: int = Field(default=20_000, gt=0)
     legacy_pi_white_gain: float = Field(default=2.0, ge=1.0)
+    legacy_pi_white_ev: float | None = None
     legacy_pi_nir_exposure_us: int = Field(default=40_000, gt=0)
     legacy_pi_nir_gain: float = Field(default=2.0, ge=1.0)
+    legacy_pi_nir_ev: float | None = None
+    legacy_pi_nir_lens_position: float | None = None
 
     # Outbox sync (EDGE-M1-05 #8). Unset: captures stay queued locally and no worker runs.
     # The device credential is not a setting: it lives in the data dir (edge/identity, #12).

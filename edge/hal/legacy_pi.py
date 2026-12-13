@@ -38,6 +38,8 @@ TOLERANCE = 0.05
 class Exposure:
     exposure_us: int
     analogue_gain: float
+    ev: float | None = None
+    lens_position: float | None = None
 
 
 @dataclass(frozen=True)
@@ -196,6 +198,10 @@ class RpicamStillCamera:
                 "--gain", str(exposure.analogue_gain),
                 "--metadata", str(meta), "--metadata-format", "json",
             ]  # fmt: skip
+            if exposure.ev is not None:
+                command.extend(["--ev", str(exposure.ev)])
+            if exposure.lens_position is not None:
+                command.extend(["--autofocus-mode", "manual", "--lens-position", str(exposure.lens_position)])
             try:
                 subprocess.run(command, capture_output=True, timeout=self._timeout_s, check=True)
                 data = json.loads(meta.read_text())
